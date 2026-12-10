@@ -256,7 +256,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.9';
+var VERSION = '0.10';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -573,14 +573,14 @@ var BUILTIN = [
  {id:'mjf', g:'3D printing', n:'HP Jet Fusion (MJF)', u:['HP Jet Fusion 5200','HP Jet Fusion 580 Color'], k:[
    T_('Clean processing station and sieve','1w',2,45), T_('Printhead health check','1w',2,15,{u:1}),
    T_('Powder stock and refresh ratio','1w',3,10,{rd:'kg fresh'}), T_('Inspect and clean fusing lamps','1m',3,30,{u:1, ow:'Technician'}),
-   T_('Clean build unit and vacuum filters','1m',5,60)]},
+   T_('Clean build unit and vacuum filters','1m',5,60), T_('Empty the powder vacuum','1w',3,10), T_('Dry-mop the MJF area','1w',3,15)]},
  {id:'pj', g:'3D printing', n:'Stratasys J5 PolyJet', u:['Stratasys J5 MediJet','Stratasys J5 Digital Anatomy'], k:[
    T_('Clean printheads and roller wiper','1w',2,15,{u:1}), T_('Pattern test','1w',2,10,{u:1}),
    T_('Empty waste container','2w',3,10,{u:1}), T_('UV lamp hours','1m',3,5,{u:1, rd:'hrs'})]},
  {id:'mf', g:'3D printing', n:'CADworks3D ProFluidics 285D', u:[], k:[
    T_('Inspect vat film, filter resin','1w',3,15), T_('Clean build plate','1w',3,10), T_('Clean projector glass','1m',3,10)]},
  {id:'haas', g:'Machining', n:'HAAS UMC 500', u:[], k:[
-   T_('Coolant concentration','1w',2,5,{rd:'% Brix'}), T_('Coolant level, top off','1w',2,10),
+   T_('Coolant concentration','1w',2,5,{rd:'% Brix'}), T_('Check coolant level, top off','1w',2,10),
    T_('Clear chips, wipe enclosure and windows','1w',3,20), T_('Drain air regulator / filter bowl','2w',3,5),
    T_('Way lube and spindle oil levels','2w',3,10), T_('Clean chip screens and conveyor','1m',5,30),
    T_('Inspect tool holders and pull studs','3m',5,45,{ow:'Engineer'}), T_('Probe calibration','3m',5,30,{ow:'Engineer'})]},
@@ -588,7 +588,7 @@ var BUILTIN = [
    T_('Vacuum table and spoilboard','1w',3,15,{u:1}), T_('Empty dust collector','1w',3,15),
    T_('Inspect collets and bits','1m',5,15,{u:1}), T_('Clean and lube rails and screws','1m',5,30,{u:1, ow:'Technician'})]},
  {id:'manual', g:'Machining', n:'Manual mill and lathe', u:['Kent KTM-3VKF','Acer E-Mill','Jet GBH-1340A'], k:[
-   T_('Clean chips, oil exposed ways','1w',3,15,{u:1}), T_('Check oil sight glasses','1m',3,5,{u:1}),
+   T_('Clean chips, oil exposed ways','1w',3,15,{u:1}), T_('Check coolant level, top off','1w',3,10), T_('Check oil sight glasses','1m',3,5,{u:1}),
    T_('Inspect guards and e-stops','1m',3,10,{u:1})]},
  {id:'co2', g:'Cutting', n:'Kern CO2 laser', u:[], k:[
    T_('Clean lens and mirrors','1w',2,20), T_('Drain air assist compressor','2w',3,5),
@@ -612,14 +612,31 @@ var BUILTIN = [
    T_('Check air and hydraulic lines','3m',5,20,{u:1, ow:'Engineer'})]},
  {id:'brake', g:'Other equipment', n:'Langmuir Titan 25T press brake', u:[], k:[
    T_('Clean and inspect dies','1m',5,15), T_('Inspect guards and controls','1m',5,10), T_('Lubricate per manual','3m',5,20)]},
- {id:'chores', g:'Facility', n:'Student chores', u:[], k:[
-   T_('Sweep shop floor','2w',3,30), T_('Wipe down workbenches','1w',3,15),
-   T_('Dust shelves and work surfaces','1m',5,30), T_('Check filament and resin stock','1w',3,15),
-   T_('Empty trash and recycling','1w',2,10), T_('Restock gloves and safety glasses','2w',3,10)]},
+ {id:'chores', g:'Facility', n:'Shop cleaning', u:[], k:[
+   T_('Sweep floors','1w',3,20), T_('Mop floors','2w',3,30), T_('Clean bench tops','1w',3,15),
+   T_('Dust shelves and work surfaces','1m',5,30), T_('Clean sink','1w',3,10), T_('Clean partition windows','1m',5,20),
+   T_('Wipe down tops of electrical raceways','3m',5,20), T_('Clean walls','3m',5,45), T_('Vacuum out drawers','3m',5,30),
+   T_('Inspect bench cladding; clean or replace as needed','3m',5,20)]},
+ {id:'organize', g:'Facility', n:'Organization', u:[], k:[
+   T_('Return loose tools to their places','1w',2,10), T_('Reorganize tool boards','1m',5,20), T_('Organize drawers','1m',5,30),
+   T_('Organize stock shelves and racks','1m',5,30), T_('Sort materials and offcuts','2w',3,20)]},
+ {id:'stock', g:'Facility', n:'Supplies and restocking', u:[], k:[
+   T_('Check inventory','1w',3,20), T_('Check filament and resin stock','1w',3,15), T_('Restock IPA','1w',3,10),
+   T_('Restock cleaning solution','2w',3,5), T_('Restock rags','1w',3,5), T_('Restock paper towels','1w',3,5),
+   T_('Restock gloves','1w',3,5), T_('Restock safety glasses','1m',3,5)]},
+ {id:'waste', g:'Facility', n:'Waste and recycling', u:[], k:[
+   T_('Empty trash and recycling','1w',2,10), T_('Break down and dispose of cardboard','1w',3,15),
+   T_('Empty metal recycling bins','2w',3,15), T_('Check hazardous waste bin level','1w',2,5),
+   T_('Check hazardous waste labels and lids','1w',2,10), T_('Clean hazardous waste bin','3m',5,20)]},
  {id:'safety', g:'Facility', n:'Safety checks', u:[], k:[
-   T_('Flush eyewash station','1w',2,5,{s:'f:w1'}), T_('Fire extinguisher visual check','1m',3,10,{s:'f:m1'}),
-   T_('First aid kit restock check','1m',3,10), T_('Hazardous waste labels and lids','1w',2,10),
-   T_('Exits and walkways clear','1m',3,5)]},
+   T_('Flush eyewash stations','1w',2,5,{s:'f:w1'}), T_('Inspect fire extinguishers','1m',3,10,{s:'f:m1'}),
+   T_('Check and restock first aid kits','1m',3,10), T_('Keep exits and walkways clear','1m',3,5),
+   T_('Check for burnt-out light bulbs','1m',5,10), T_('Check for hanging or loose cables','1m',5,10),
+   T_('Inspect labels for legibility and damage; replace as needed','3m',5,20)]},
+ {id:'slapost', g:'Facility', n:'SLA post-processing area', u:[], k:[
+   T_('Wipe resin residue off SLA tools','1w',3,10), T_('Clean SLA post-processing stations','1w',3,20),
+   T_('Check IPA saturation in wash stations','1w',3,10,{rd:'% IPA'}), T_('Refill wash stations with IPA','2w',3,15),
+   T_('Wipe floors with IPA in the SLA post-processing area','1w',3,15)]},
  {id:'dust', g:'Facility', n:'Dust collection and fume extraction', u:[], k:[
    T_('Empty collection bins','2w',3,20), T_('Filter pressure check','1m',3,5,{rd:'Pa'}), T_('Inspect ducting and gates','3m',5,20)]}
 ];

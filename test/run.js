@@ -92,6 +92,8 @@ const server = http.createServer((req, res) => {
     out.lbl = [mLabel('Bambu X1C|#2'), mLabel('Form 4B|'), mFull('Bambu X1C|#2')].join('/');
     out.mins = [fmtMin(5), fmtMin(60), fmtMin(90), fmtMin(75)].join('/');
     out.noAir = BUILTIN.every(function(t){ return !/compressor/i.test(t.n); });
+    out.dupes = []; var seenT = {}; BUILTIN.forEach(function(tp){ if(seenT[tp.id]) out.dupes.push(tp.id); seenT[tp.id] = 1; var seen = {}; tp.k.forEach(function(r){ var n = r[0].toLowerCase(); if(seen[n]) out.dupes.push(tp.id + ': ' + r[0]); seen[n] = 1; }); });
+    out.facility = BUILTIN.filter(function(tp){ return tp.g === 'Facility'; }).map(function(tp){ return tp.n; });
     out.sites = SITES.map(function(x){ return x[0]; }).join(',');
     var old = norm({v:1, s:'both', u:['X1C #1','Prusa XL'], k:[{i:'q', n:'Plates', ev:'1w', w:3, ap:'u', lu:{'X1C #1':'2026-11-19'}, ow:'Technician'}], h:[{k:'q', d:1, u:['X1C #1'], p:{'X1C #1':'2026-11-01'}}], fl:[{i:'f', k:'q', d:1, u:['Prusa XL']}]});
     out.mig = {s:old.s, u:old.u, ap:old.k[0].ap, m:old.k[0].m, lu:old.k[0].lu, ow:old.k[0].ow, hu:old.h[0].u, hp:old.h[0].p, fu:old.fl[0].u};
@@ -115,6 +117,8 @@ const server = http.createServer((req, res) => {
   ok(R.lbl === '#2/Form 4B/Bambu X1C · #2', 'machine = model + machine name', R.lbl);
   ok(R.mins === '5 min/1 h/1.5 h/1 h 15 min', 'time needed labels', R.mins);
   ok(R.noAir, 'no shop air compressor template');
+  ok(R.dupes.length === 0, 'no duplicate templates or duplicate tasks within a template', R.dupes);
+  ok(['Shop cleaning','Organization','Supplies and restocking','Waste and recycling','Safety checks','SLA post-processing area'].every(n => R.facility.indexOf(n) >= 0), 'facility templates', R.facility);
   ok(R.sites === 'davis,as', 'site: Davis or Aggie Square only (no Both)', R.sites);
   ok(R.mig.s === '' && R.mig.u === undefined && R.mig.ap === 'm' && JSON.stringify(R.mig.m) === '["Prusa XL|","X1C #1|"]' || JSON.stringify(R.mig.m) === '["X1C #1|","Prusa XL|"]', 'old units migrate to task machines', R.mig);
   ok(R.mig.lu && R.mig.lu['X1C #1|'] === '2026-11-19' && JSON.stringify(R.mig.ow) === '["Technician"]' && R.mig.hu[0] === 'X1C #1|' && R.mig.hp['X1C #1|'] === '2026-11-01' && R.mig.fu[0] === 'Prusa XL|', 'migration re-keys dates, history, flags, owners', R.mig);
