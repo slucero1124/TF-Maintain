@@ -84,8 +84,14 @@ const server = http.createServer((req, res) => {
     out.fixFut = st({ev:'1w', w:2, md:'f', an:'2026-11-23'});
     out.monthEnd = ymd(addM(new Date(2026,0,31), 1));
     out.ancW = resolveAnchor('f:w1'); out.ancM = resolveAnchor('f:m1');
-    var unitK = {ev:'1w', w:2, ap:'u', lu:{A:'2026-11-19'}, c:'2026-11-20'};
-    var su = statusOf(unitK, ['A','B'], T); out.unit = su.st + ' ' + su.doneN + '/' + su.total;
+    var unitK = {ev:'1w', w:2, ap:'m', m:['Bambu X1C|#1','Bambu X1C|#2'], lu:{'Bambu X1C|#1':'2026-11-19'}, c:'2026-11-20'};
+    var su = statusOf(unitK, T); out.unit = su.st + ' ' + su.doneN + '/' + su.total;
+    out.lbl = [mLabel('Bambu X1C|#2'), mLabel('Form 4B|'), mFull('Bambu X1C|#2')].join('/');
+    out.mins = [fmtMin(5), fmtMin(60), fmtMin(90), fmtMin(75)].join('/');
+    out.noAir = BUILTIN.every(function(t){ return !/compressor/i.test(t.n); });
+    out.sites = SITES.map(function(x){ return x[0]; }).join(',');
+    var old = norm({v:1, s:'both', u:['X1C #1','Prusa XL'], k:[{i:'q', n:'Plates', ev:'1w', w:3, ap:'u', lu:{'X1C #1':'2026-11-19'}, ow:'Technician'}], h:[{k:'q', d:1, u:['X1C #1'], p:{'X1C #1':'2026-11-01'}}], fl:[{i:'f', k:'q', d:1, u:['Prusa XL']}]});
+    out.mig = {s:old.s, u:old.u, ap:old.k[0].ap, m:old.k[0].m, lu:old.k[0].lu, ow:old.k[0].ow, hu:old.h[0].u, hp:old.h[0].p, fu:old.fl[0].u};
     out.counts = cardCounts({k:[{i:'a',n:'a',ev:'2w',w:3,ld:'2026-11-02'},{i:'b',n:'b',ev:'2w',w:3,ld:'2026-11-06'},{i:'c',n:'c',ev:'2w',w:3,ld:'2026-11-09'}], u:[]}, T);
     out.badges = badgesFor({k:[{i:'a',n:'a',ev:'2w',w:3,ld:'2026-11-02'},{i:'b',n:'b',ev:'2w',w:3,ld:'2026-11-06'}]}, T).map(function(b){ return b.text + '/' + b.color; });
     out.noBadge = badgesFor({k:[{i:'c',n:'c',ev:'2w',w:3,ld:'2026-11-09'}]}, T).length + badgesFor(null, T).length;
@@ -102,7 +108,13 @@ const server = http.createServer((req, res) => {
   ok(R.fixFut.indexOf('up 2026-11-23') === 0, 'fixed: future anchor is upcoming', R.fixFut);
   ok(R.monthEnd === '2026-02-28', 'month math clamps Jan 31 + 1m to Feb 28', R.monthEnd);
   ok(R.ancW === '2026-11-23' && R.ancM === '2026-12-01', 'template anchors start at the next occurrence', [R.ancW, R.ancM]);
-  ok(R.unit === 'due 1/2', 'per-unit: one done, one due -> due 1/2', R.unit);
+  ok(R.unit === 'due 1/2', 'specific machines: one done, one due -> due 1/2', R.unit);
+  ok(R.lbl === '#2/Form 4B/Bambu X1C · #2', 'machine = model + machine name', R.lbl);
+  ok(R.mins === '5 min/1 h/1.5 h/1 h 15 min', 'time needed labels', R.mins);
+  ok(R.noAir, 'no shop air compressor template');
+  ok(R.sites === 'davis,as', 'site: Davis or Aggie Square only (no Both)', R.sites);
+  ok(R.mig.s === '' && R.mig.u === undefined && R.mig.ap === 'm' && JSON.stringify(R.mig.m) === '["Prusa XL|","X1C #1|"]' || JSON.stringify(R.mig.m) === '["X1C #1|","Prusa XL|"]', 'old units migrate to task machines', R.mig);
+  ok(R.mig.lu && R.mig.lu['X1C #1|'] === '2026-11-19' && JSON.stringify(R.mig.ow) === '["Technician"]' && R.mig.hu[0] === 'X1C #1|' && R.mig.hp['X1C #1|'] === '2026-11-01' && R.mig.fu[0] === 'Prusa XL|', 'migration re-keys dates, history, flags, owners', R.mig);
   ok(R.counts.over === 1 && R.counts.due === 1 && R.counts.up === 1, 'card counts', R.counts);
   ok(JSON.stringify(R.badges) === '["1 overdue/yellow","1 due/blue"]', 'badges: amber overdue + blue due', R.badges);
   ok(R.noBadge === 0, 'no badge when nothing is due, or no routine');
@@ -116,19 +128,23 @@ const server = http.createServer((req, res) => {
     var out = {};
     mutate(function(){ logDone(S.k[0], null, {nt:'all good'}); });
     out.ld = S.k[0].ld; out.h = S.h.length; out.by = S.h[0].by;
-    mutate(function(){ undoToday(S.k[0]); });
+    mutate(function(){ undoRecent(S.k[0]); });
     out.undoLd = S.k[0].ld; out.undoH = S.h.length;
     for(var i=0;i<45;i++) S.h.push({k:'t1', d:1700000000+i*86400, by:'Valerie B.'});
     mutate(function(){});
     out.hAfter = S.h.length; out.q = S.q.length; out.qText = S.q[0] && S.q[0].x.split('\n')[0];
     out.qLines = S.q[0] && S.q[0].x.split('\n').length;
     var snap = JSON.stringify(S);
-    out.refused = mutate(function(){ for(var j=0;j<200;j++) S.u.push('Unit number ' + j); });
+    out.refused = mutate(function(){ for(var j=0;j<200;j++) S.k.push({i:'z'+j, n:'Task number ' + j, ev:'1w', w:3}); });
     out.unchanged = JSON.stringify(S) === snap;
     mutate(function(){ addFlag(S.k[0], ['X1C'], 'nozzle clog'); });
     out.fl = S.fl.length; out.flagComment = S.q[S.q.length-1].x;
     _qh = S.q[S.q.length-1].i; mutate(function(){});
     out.pruned = S.q.length;
+    // 24-hour recency
+    S.h = [{k:'t1', d:nowSec() - 23*3600, by:'A'}, {k:'t1', d:nowSec() - 25*3600, by:'B'}];
+    var dr = doneRecent(S.k[0]); out.recent = dr.any + '/' + dr.by;
+    S.h = [{k:'t1', d:nowSec() - 25*3600, by:'B'}]; out.stale = doneRecent(S.k[0]).any;
     return out;
   });
   ok(St.ld === '2026-11-20' && St.h === 1 && St.by === 'Steven L.', 'logging sets last done and records who', St);
@@ -138,6 +154,7 @@ const server = http.createServer((req, res) => {
   ok(St.refused === false && St.unchanged, 'over the 4 KB cap: change refused and rolled back');
   ok(St.fl === 1 && /issue flagged/.test(St.flagComment) && /X1C/.test(St.flagComment) && /nozzle clog/.test(St.flagComment), 'flag creates an open issue and queues a comment', St.flagComment);
   ok(St.pruned === 0, 'comments already posted by the connector are pruned on the next write');
+  ok(St.recent === 'true/A' && St.stale === false, 'recently completed = last 24 hours only', [St.recent, St.stale]);
 
   /* ===== 3. standalone editor ===== */
   console.log('\nEditor (standalone)');
@@ -150,38 +167,81 @@ const server = http.createServer((req, res) => {
   ok(nTpl >= 20, 'built-in templates listed: ' + nTpl);
   await page.click('.tpl[data-t="sla"]');
   ok(await page.isVisible('text=Form Wash IPA concentration'), 'template preview shows its tasks');
+  const heads = await page.$$eval('.prev th', x => x.map(e => e.textContent));
+  ok(heads.indexOf('Time needed') >= 0 && heads.indexOf('Reading') < 0 && heads.indexOf('Applies to') >= 0, 'template table: Time needed column, no Reading column', heads);
+  ok((await page.$$eval('.selRow', x => x.length)) === 6 && (await page.$$eval('.selRow:checked', x => x.length)) === 6, 'every template task has a check-box, all checked');
+  await page.uncheck('#selAll');
   await page.click('[data-a="apply"]');
-  ok((await page.$$eval('.trow', r => r.length)) === 6, 'Add to card: 6 SLA tasks on the card');
-  ok((await page.$$eval('.uchip', r => r.length)) === 4, 'SLA units added');
+  ok((await page.$$eval('.trow', r => r.length)) === 0 && /Check at least one/.test(await page.textContent('#warn')), 'nothing checked: refused with a warning');
+  await page.check('.selRow[data-i="0"]'); await page.check('.selRow[data-i="1"]'); await page.check('.selRow[data-i="2"]');
+  await page.click('[data-a="apply"]');
+  ok((await page.$$eval('.trow', r => r.length)) === 3, 'pick and choose: 3 of 6 SLA tasks added');
+  const t0 = await page.evaluate(() => S.k[0]);
+  ok(t0.ap === 'm' && t0.m.length === 4 && t0.m[0].indexOf('|') > 0 && t0.tn === 10, 'template task brings machines and time needed', t0);
+  ok(!(await page.isVisible('text=Units')), 'no separate Units section');
+  await page.click('[data-a="picker"]');
+  ok(await page.isVisible('text=Add tasks from a template'), 'can add from a template again');
+  await page.click('.tpl[data-t="sla"]');
+  ok((await page.$$eval('.selRow:checked', x => x.length)) === 3 && await page.isVisible('text=(already on card)'), 'second visit: tasks already on the card start unchecked');
+  await page.click('[data-a="apply"]');
+  ok((await page.$$eval('.trow', r => r.length)) === 6, 'remaining 3 tasks added');
   await page.click('.trow:first-child [data-a="log"]');
-  ok(await page.isVisible('#lgUnits'), 'per-unit task log form shows unit picks');
-  await page.click('#lgUnits .pick[data-u="Form 3BL"]');
+  ok(await page.isVisible('#lgUnits'), 'specific-machine task log form shows machine picks');
+  await page.click('#lgUnits .pick[data-u="Form 3BL|"]');
   await page.fill('#lgNote', 'tank swapped');
   await page.check('#lgFlag');
   await page.click('[data-a="dolog"]');
   await page.waitForTimeout(400);
   const ed1 = await page.evaluate(() => ({h:S.h, fl:S.fl.length, q:S.q.length, stored: !!localStorage.getItem('tf-maintain-card')}));
-  ok(ed1.h.length === 1 && ed1.h[0].u.length === 3 && ed1.h[0].u.indexOf('Form 3BL') < 0 && ed1.h[0].nt === 'tank swapped', 'log with unit subset + note', ed1.h);
+  ok(ed1.h.length === 1 && ed1.h[0].u.length === 3 && ed1.h[0].u.indexOf('Form 3BL|') < 0 && ed1.h[0].nt === 'tank swapped', 'log with machine subset + note', ed1.h);
   ok(ed1.fl === 1 && ed1.q === 1, 'problem found -> flag + queued comment');
   ok(ed1.stored, 'saved to browser storage in standalone');
   ok(await page.isVisible('text=Open issues'), 'open issue listed in the editor');
+  // edit: Save + Cancel replace Edit
+  const before = await page.evaluate(() => JSON.stringify(S.k[1]));
+  await page.click('.trow:nth-child(2) [data-a="edit"]');
+  ok(await page.isVisible('.trow:nth-child(2) [data-a="save"]') && await page.isVisible('.trow:nth-child(2) [data-a="cancel"]') && !(await page.isVisible('.trow:nth-child(2) [data-a="edit"]')), 'editing: Edit becomes Save + Cancel');
+  await page.fill('#f_n', 'Something else');
+  await page.click('.trow:nth-child(2) [data-a="cancel"]');
+  ok((await page.evaluate(() => JSON.stringify(S.k[1]))) === before, 'Cancel discards task edits');
   await page.click('.trow:nth-child(2) [data-a="edit"]');
   await page.fill('#f_n', 'Wipe build platforms with IPA');
   await page.fill('#f_evn', '3'); await page.selectOption('#f_evu', 'd');
-  await page.selectOption('#f_ow', 'Technician');
+  await page.fill('#f_tn', '20');
+  await page.click('#owPool [data-o="Technician"]');
+  await page.fill('#owOther', 'Hayley K.'); await page.click('[data-a="oadd"]');
   await page.click('#f_md button[data-v="f"]');
+  ok(await page.isVisible('#f_an'), 'fixed schedule reveals its first due date');
+  await page.fill('#mModel', 'Form 4B'); await page.fill('#mName', '#2'); await page.click('[data-a="madd"]');
+  ok((await page.evaluate(() => E.draft.m)).indexOf('Form 4B|#2') >= 0, 'add a machine: model + machine name');
+  ok((await page.evaluate(() => S.k[1].n)) !== 'Wipe build platforms with IPA', 'nothing saved until Save');
+  await page.click('.trow:nth-child(2) [data-a="save"]');
   const ed2 = await page.evaluate(() => S.k[1]);
-  ok(ed2.n === 'Wipe build platforms with IPA' && ed2.ev === '3d' && ed2.ow === 'Technician' && ed2.md === 'f' && ed2.an, 'edit task: name, interval, owner, fixed schedule', ed2);
-  ok(await page.isVisible('#f_an'), 'fixed schedule reveals its start date');
-  await page.click('[data-a="close"]');
-  await page.click('[data-a="addunit"]'); // empty: no-op
-  await page.fill('#newUnit', 'Form 4L'); await page.press('#newUnit', 'Enter');
-  ok((await page.evaluate(() => S.u)).indexOf('Form 4L') >= 0, 'add unit with Enter');
+  ok(ed2.n === 'Wipe build platforms with IPA' && ed2.ev === '3d' && ed2.tn === 20 && ed2.md === 'f' && ed2.an, 'Save: name, interval, time needed, fixed schedule', ed2);
+  ok(JSON.stringify(ed2.ow) === '["Technician","Hayley K."]', 'multiple owners, including a typed "other" name', ed2.ow);
+  ok(ed2.m.indexOf('Form 4B|#2') >= 0, 'new machine saved on the task');
+  ok(await page.isVisible('.trow:nth-child(2) [data-a="edit"]'), 'after Save the button reads Edit again');
+  // new task: Not specified by default; Specific machine(s) needs a machine
+  await page.click('[data-a="addtask"]');
+  ok((await page.getAttribute('#f_ap button[data-v=""]', 'aria-pressed')) === 'true', 'Applies to defaults to Not specified');
+  await page.fill('#f_n', 'Sweep resin room');
+  await page.click('#f_ap button[data-v="m"]');
+  await page.click('#row_new [data-a="save"]');
+  ok(/at least one machine/.test(await page.textContent('#warn')), 'Specific machine(s) with none picked: refused');
+  await page.click('#f_ap button[data-v=""]');
+  await page.click('#row_new [data-a="save"]');
+  const nt = await page.evaluate(() => S.k[S.k.length-1]);
+  ok(nt.n === 'Sweep resin room' && !nt.ap && !nt.m, 'new task saved, machine not specified', nt);
+  // site toggle
+  await page.click('#siteSeg button[data-v="as"]');
+  ok((await page.evaluate(() => S.s)) === 'as' && (await page.$$eval('#siteSeg button', b => b.length)) === 2, 'site: two options');
+  // cancel changes
+  ok(!(await page.isDisabled('#cancelAll')), 'Cancel changes enabled after edits');
   await page.click('[data-a="savetpl"]');
   await page.fill('#tplName', 'Our SLA routine'); await page.click('[data-a="dosavetpl"]');
   const bt = await page.evaluate(() => BOARD_T);
   const btIds = Object.keys(bt);
-  ok(btIds.length === 1 && bt[btIds[0]].k.length === 6, 'save routine as a board template');
+  ok(btIds.length === 1 && bt[btIds[0]].k.length === 7 && bt[btIds[0]].k[1][7] === 20, 'save routine as a board template (keeps time needed)', bt);
   await page.click('[data-a="picker"]');
   ok(await page.isVisible('text=Board templates') && await page.isVisible('.tpl >> text=Our SLA routine'), 'board template appears in the picker');
   await page.click('[data-a="closepicker"]');
@@ -189,17 +249,22 @@ const server = http.createServer((req, res) => {
   await page.fill('#tplName', 'FDM printer fleet'); await page.click('[data-a="dosavetpl"]');
   const bt2 = await page.evaluate(() => ({fdm: BOARD_T.fdm && BOARD_T.fdm.n, edited: tplById('fdm').edited}));
   ok(bt2.fdm === 'FDM printer fleet' && bt2.edited, 'saving under a built-in name edits that built-in for the board');
+  await page.click('#cancelAll');
+  ok((await page.evaluate(() => S.k.length)) === 0 && await page.isVisible('text=Add a maintenance routine'), 'Cancel changes restores the card as it was when opened');
+  await page.click('.tpl[data-t="chores"]'); await page.click('[data-a="apply"]');
+  ok((await page.$$eval('.trow', r => r.length)) > 0, 'template added after Cancel changes');
   await page.click('[data-a="rmroutine"]'); await page.click('[data-a="rmroutine2"]');
   ok(await page.isVisible('text=Add a maintenance routine'), 'remove routine (two taps) returns to the picker');
 
   /* ===== 4. card face (summary) ===== */
   console.log('\nCard face');
   const todayStr = '2026-11-20';
-  const MNT = { v:1, s:'davis', u:['X1C #1','X1C #2','Prusa XL'], k:[
-    {i:'a', n:'Sweep shop floor', ev:'2w', w:3, ld:'2026-10-01'},
-    {i:'b', n:'Clean build plates', ev:'1w', w:3, ap:'u', lu:{'X1C #1':'2026-11-19'}, c:'2026-11-20', ow:'Technician'},
-    {i:'c', n:'Probe calibration', ev:'3m', w:5, ld:'2026-11-19'}
-  ], h:[], fl:[], q:[] };
+  const MNT = { v:1, s:'davis', k:[
+    {i:'a', n:'Sweep shop floor', ev:'2w', w:3, ld:'2026-10-01', tn:15},
+    {i:'b', n:'Clean build plates', ev:'1w', w:3, ap:'m', m:['Bambu X1C|#1','Bambu X1C|#2','Prusa XL|'], lu:{'Bambu X1C|#1':'2026-11-19'}, c:'2026-11-20', ow:['Technician','Hayley K.']},
+    {i:'c', n:'Probe calibration', ev:'3m', w:5, ld:'2026-11-19'},
+    {i:'d', n:'Empty dust bins', ev:'1w', w:3, ld:'2026-11-20'}
+  ], h:[{k:'d', d:1795176000 - 3*3600, by:'Valerie B.'}], fl:[], q:[] };
   const faceUrl = m => BASE + '/' + FILE + '?view=summary&th=dark&d=' + encodeURIComponent(JSON.stringify({m:m, q:0, n:'Steven L.'}));
   const hp = await ctx.newPage(); hp.on('pageerror', e => errors.push('harness: ' + e.message));
   await hp.goto(BASE + '/harness.html');
@@ -214,26 +279,29 @@ const server = http.createServer((req, res) => {
   const fth = await fr.evaluate(() => ({mode: document.documentElement.getAttribute('data-color-mode'), cs: getComputedStyle(document.documentElement).colorScheme, bg: getComputedStyle(document.documentElement).backgroundColor, bbg: getComputedStyle(document.body).backgroundColor}));
   ok(fth.mode === 'dark' && fth.cs === 'dark' && fth.bg === 'rgba(0, 0, 0, 0)' && fth.bbg === 'rgba(0, 0, 0, 0)', 'face: dark theme, dark color-scheme, transparent background', fth);
   const g = await fr.$$eval('.sv-g', x => x.map(e => e.textContent));
-  ok(JSON.stringify(g) === '["Overdue","Due now"]', 'groups: Overdue then Due now', g);
+  ok(JSON.stringify(g) === '["Overdue","Due now","Recently completed"]', 'groups: Overdue, Due now, Recently completed', g);
+  ok(await fr.isVisible('.sv-t.done >> text=Empty dust bins') && await fr.isVisible('text=Valerie B.'), 'recently completed task listed with who did it');
   ok(await fr.isVisible('text=1 upcoming'), 'upcoming summarized in one line');
   ok((await fr.$$eval('.sv-uc', x => x.length)) === 3 && (await fr.$$eval('.sv-uc.on', x => x.length)) === 1, 'unit chips: one done, two open');
-  ok(await fr.isVisible('text=Technician'), 'owner shown on the task');
+  ok(await fr.isVisible('text=Technician, Hayley K.'), 'owners shown on the task');
+  ok(await fr.isVisible('text=15 min'), 'time needed shown on the task');
   ok(!(await fr.$('input,textarea,select')), 'card face has no input fields (one-tap only)');
   await fr.click('.sv-t.over .sv-chk');
   await hp.waitForTimeout(900);
   let rel = await hp.evaluate(() => window.__relays.filter(r => r.type === 'save').pop());
-  ok(rel && rel.data.mnt.k[0].ld === todayStr && rel.data.mnt.h[0].by === 'Steven L.', 'tap: relayed save to the connector with date + member', rel && rel.data.mnt.h);
+  ok(rel && rel.data.mnt.k[0].ld === todayStr && rel.data.mnt.h[1].by === 'Steven L.', 'tap: relayed save to the connector with date + member', rel && rel.data.mnt.h);
   ok(await hp.evaluate(() => window.__sets.some(s => s.data.mnt)), 'tap: direct t.set also attempted');
-  ok(await fr.isVisible('.sv-g >> text=Done today'), 'done task moves to Done today');
-  await fr.click('.sv-t.done .sv-chk'); await hp.waitForTimeout(900);
+  ok(await fr.isVisible('.sv-t.done >> text=Sweep shop floor'), 'done task moves to Recently completed');
+  await fr.click('.sv-t.done:has-text("Sweep shop floor") .sv-chk'); await hp.waitForTimeout(900);
   rel = await hp.evaluate(() => window.__relays.filter(r => r.type === 'save').pop());
-  ok(rel.data.mnt.k[0].ld === MNT.k[0].ld && rel.data.mnt.h.length === 0, 'tap again: undo restores the old date');
-  await fr.click('.sv-uc[data-u="Prusa XL"]'); await hp.waitForTimeout(900);
+  ok(rel.data.mnt.k[0].ld === MNT.k[0].ld && rel.data.mnt.h.length === 1, 'tap again: undo restores the old date');
+  ok((await fr.textContent('.sv-uc[data-u="Bambu X1C|#2"]')).trim() === '#2', 'machine chip shows the machine name');
+  await fr.click('.sv-uc[data-u="Prusa XL|"]'); await hp.waitForTimeout(900);
   rel = await hp.evaluate(() => window.__relays.filter(r => r.type === 'save').pop());
-  ok(rel.data.mnt.k[1].lu['Prusa XL'] === todayStr && rel.data.mnt.h[0].u[0] === 'Prusa XL', 'unit chip logs that unit only');
+  ok(rel.data.mnt.k[1].lu['Prusa XL|'] === todayStr && rel.data.mnt.h[1].u[0] === 'Prusa XL|', 'machine chip logs that machine only');
   await fr.click('.sv-t.due .sv-chk'); await hp.waitForTimeout(900);
   rel = await hp.evaluate(() => window.__relays.filter(r => r.type === 'save').pop());
-  ok(rel.data.mnt.k[1].lu['X1C #2'] === todayStr, 'checkbox on a per-unit task logs the remaining units');
+  ok(rel.data.mnt.k[1].lu['Bambu X1C|#2'] === todayStr, 'checkbox on a specific-machine task logs the remaining machines');
   await fr.click('[data-a="flag"][data-k="a"]'); await hp.waitForTimeout(900);
   rel = await hp.evaluate(() => window.__relays.filter(r => r.type === 'save').pop());
   ok(rel.data.mnt.fl.length === 1 && rel.data.mnt.q.length === 1, 'flag icon: open issue + queued comment');
@@ -265,13 +333,13 @@ const server = http.createServer((req, res) => {
   const empty = await hp.evaluate(async () => { var t = window.__capT; var a = await window.__caps['card-back-section'](t); var bd = await window.__caps['card-badges'](t); return {h:a.content.height, n:bd.length}; });
   ok(empty.n === 0 && empty.h <= 50, 'card without a routine: no badge, compact face');
   // relay save -> connector writes
-  await hp.evaluate(() => { window.__sets = []; new BroadcastChannel('tf-maint').postMessage({type:'save', data:{mnt:{v:1,k:[],u:[],h:[],fl:[],q:[]}}}); });
+  await hp.evaluate(() => { window.__sets = []; new BroadcastChannel('tf-maint').postMessage({type:'save', data:{mnt:{v:1,k:[],h:[],fl:[],q:[]}}}); });
   await hp.waitForTimeout(200);
   ok(await hp.evaluate(() => window.__sets.some(s => s.data.mnt)), 'connector performs relayed saves');
   // comment queue flush
   const fl = await fr.evaluate(async () => {
     CONFIG.APP_KEY = 'testkey'; window.top.__authorized = true;
-    var m = {v:1, k:[], u:[], h:[], fl:[], q:[{i:100, x:'first'}, {i:200, x:'second'}]};
+    var m = {v:1, k:[], h:[], fl:[], q:[{i:100, x:'first'}, {i:200, x:'second'}]};
     var h = await flushQueue(window.top.__capT, m, 100);
     return {h:h, mntq: window.top.__store.card.mntq};
   });

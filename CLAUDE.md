@@ -2,7 +2,7 @@
 
 Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie Square, Sacramento). Staff and student workers check off recurring maintenance on Trello cards: machine cards (HAAS UMC 500, Kern lasers…), fleet cards (FDM printers, Formlabs SLA), and facility chore cards (sweeping, dusting, stock checks). Sibling of TF-Recharge, TF-Message, TF-Manufacture; same chassis, same visual language.
 
-**Current version: 0.4** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
+**Current version: 0.5** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
 
 ## Owner shorthand
 
@@ -22,15 +22,20 @@ Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie S
 ## Decisions from the brainstorm (Nov 2026)
 
 - Cards already exist; the Power-Up attaches to them. Any card without a routine shows "No maintenance routine · Add routine…". **No auto-suggested template** from the card title.
-- Mostly one machine per card; FDM and SLA fleets share one card each (units list); student chore cards for facility tasks.
+- Mostly one machine per card; FDM and SLA fleets share one card each (machines per task); student chore cards for facility tasks.
 - Scheduling: calendar intervals, **from last completion** (default) or **fixed schedule**. A task **opens**, has a **window of N workdays**, then is **overdue**. Weekends never count. **Holidays are not skipped** (owner decision).
-- Fleet tasks: per task, either **whole fleet** (one check) or **each unit** (unit chips).
+- Machines (v0.5): no card-level units list. Each task's **Applies to** is **Not specified** (default, one check) or **Specific machine(s)** (machine chips). A machine is **Model + Machine name** (e.g. `Bambu X1C` + `#2`), stored as the key `'Model|Machine'`; the face chip shows the machine name (or the model if unnamed).
+- Owners: zero or more per task (roles, board members, or a typed "Other" name). None = anyone.
+- Time needed (minutes) per task, shown on face, editor, template table, dashboard.
+- Task edits are drafts: Edit turns into **Save / Cancel**; nothing is written until Save. Header **Cancel changes** restores the card as it was when the expanded view opened, then closes it.
+- Adding from a template: a check-box per task (tasks already on the card start unchecked); can be done any number of times. Same for Copy from another card.
+- Face groups: Open issues, Overdue, Due now, **Recently completed** (done in the last 24 h, tap to undo), then a one-line upcoming summary.
 - Card-front badge **only when something is due (blue) or overdue (amber)**. No badge when all clear or when the card has no routine.
 - Board button opens a **dashboard** of everything due/overdue plus open issues, filterable by site and owner.
-- Completion = one tap (who + when). Optional note / reading / issue flag in the expanded view. Readings are optional and only for tasks that define a reading label.
+- Completion = one tap (who + when). Optional note / reading / issue flag in the expanded view. Readings are optional (no Reading column in template tables since v0.5) and only for tasks that define a reading label.
 - Issue flag: highlighted on card + dashboard **and posted as a Trello comment**.
-- Owner per task (optional): anyone, a specific person, or a role (`CONFIG.ROLES`: Engineer, Technician). **Labels only, no enforcement**: anyone can complete any task.
-- Site is card-level (Davis / Aggie Square / Both).
+- Owners per task (optional, several allowed): anyone, specific people (incl. typed names), or a role (`CONFIG.ROLES`: Engineer, Technician). **Labels only, no enforcement**: anyone can complete any task.
+- Site is card-level (Davis / Aggie Square, or unset). No "Both" (owner decision, v0.5).
 - History: recent entries on the card; older ones **archived to a card comment**.
 - Templates: built-ins editable board-wide; any card's routine can be saved as a board template; "Copy from another card". Applying copies: **later template edits never change existing cards.**
 
@@ -39,8 +44,8 @@ Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie S
 | Mode | Loaded as | Does |
 |---|---|---|
 | connector | bare URL, hidden iframe | `card-badges`, `card-back-section`, `board-buttons`; BroadcastChannel `tf-maint` relay (`save`, `saveT`, `open`); posts queued comments via REST |
-| summary | `?view=summary&d=…` | Card face. One-tap check, unit chips, flag, clear issue, undo-today. Saves by relay to the connector **and** direct `t.set` (idempotent) |
-| editor | `?view=editor[&task=&do=log]` | Expanded view: site, units, tasks (edit/log), open issues, history, templates, picker |
+| summary | `?view=summary&d=…` | Card face. One-tap check, machine chips, flag, clear issue, undo (24 h). Saves by relay to the connector **and** direct `t.set` (idempotent) |
+| editor | `?view=editor[&task=&do=log]` | Expanded view: site, tasks (edit/log, Save/Cancel drafts), Cancel changes, open issues, history, templates, picker |
 | dash | `?view=dash` | Board dashboard (REST read of all cards' pluginData) |
 | standalone | file opened directly | Editor with `localStorage`; `?view=dash` standalone shows the local routine |
 
@@ -50,25 +55,28 @@ A `<head>` pre-paint script tags `<html>` with `v-summary|v-editor|v-dash|v-conn
 
 Card shared `mnt` (compact keys):
 ```
-{ v:1, s:'davis'|'as'|'both'|'', u:[unit names],
+{ v:1, s:'davis'|'as'|'',
   k:[{ i, n, ev:'2w'|'1m'|'10d', w:windowWorkdays, md:'l'|'f', an:'YYYY-MM-DD' (fixed anchor),
-       ap:'u' (each unit) | absent (whole card/fleet), rd:readingLabel, ow:owner,
-       ld:'YYYY-MM-DD', lu:{unit:'YYYY-MM-DD'}, c:created }],
-  h:[{ k:taskId, d:epochSec, by, u:[units]?, p:previous ld (string | {unit:prev}) for undo, nt?, r?, f? }],
+       ap:'m' + m:['Model|Machine',…] (specific machines) | absent (not specified),
+       tn:minutes, rd:readingLabel, ow:[owners],
+       ld:'YYYY-MM-DD', lu:{machineKey:'YYYY-MM-DD'}, c:created }],
+  h:[{ k:taskId, d:epochSec, by, u:[machineKeys]?, p:previous ld (string | {key:prev}) for undo, nt?, r?, f? }],
   fl:[{ i, k, d, by, u?, nt? }],          // open issues
   q:[{ i:epochMs, x:commentText }] }      // comments waiting to post
 ```
 Card shared `mntq` = `{h: id of last posted comment}`, written **only by the connector**, so stale face/editor copies can't re-post. Writers prune `q` items `<= h`.
-Board shared `mntT` = `{id: {n, u, k:[tuples]}}`: board templates; a key equal to a built-in id is that built-in's board edit ("Revert to built-in" deletes it).
+Board shared `mntT` = `{id: {n, k:[tuples]}}`: board templates; a key equal to a built-in id is that built-in's board edit ("Revert to built-in" deletes it).
 
-Template task tuple: `[name, interval, window, 'u'?, readingLabel, owner, schedule]` where schedule is `''` (from last), `'f:m1'` (fixed, day 1 monthly), `'f:w1'` (fixed weekly from Monday), or `'fYYYY-MM-DD'` (saved anchor). Template anchors resolve to the next occurrence on/after today so new tasks never start overdue. Never-done from-last tasks open on the day they're added (staff can set "Last done" in Edit).
+`norm()` migrates v0.1–0.4 data: card `u` + `ap:'u'` → `ap:'m'` with keys `'<unit>|'`; `lu`, history `u/p`, flag `u` re-keyed; `ow` string → array; site `both` → unset.
+
+Template task tuple: `[name, interval, window, machines, readingLabel, [owners], schedule, minutes]` where machines is `'u'` (all of the template's `u` models), an array of keys, or `''`, and schedule is `''` (from last), `'f:m1'` (fixed, day 1 monthly), `'f:w1'` (fixed weekly from Monday), or `'fYYYY-MM-DD'` (saved anchor). Template anchors resolve to the next occurrence on/after today so new tasks never start overdue. Never-done from-last tasks open on the day they're added (staff can set "Last done" in Edit).
 
 ## Scheduling (`slotStatus`)
 
 - From last: `open = nextWorkday(lastDone + interval)`; never done → `open = nextWorkday(created)`.
 - Fixed: occurrences `anchor + k·interval` (month math clamps, e.g. Jan 31 → Feb 28); done on/after the current occurrence → upcoming; missed occurrences collapse into the current one.
 - `due = windowEnd(open, w)` (w workdays counting the open day). `today < open` → up; `<= due` → due; else over.
-- Per-unit tasks evaluate each unit; task status is the worst unit; `doneN/total` = units not yet due again.
+- Specific-machine tasks evaluate each machine; task status is the worst machine; `doneN/total` = machines not yet due again.
 - `window.__TODAY = 'YYYY-MM-DD'` pins "today" (tests only).
 
 ## REST API (needed for comments, dashboard, copy-from-card)
@@ -85,7 +93,7 @@ Known gap: two members viewing the same card at the same moment could both post 
 ```bash
 node test/run.js
 ```
-Uses the pre-installed Playwright/Chromium (don't `npm install playwright` in the cloud container). Serves the repo locally, replaces `p.trellocdn.com` with a mock `TrelloPowerUp` (shared `__store`, `__sets`, `__modals`, `__caps`), intercepts `api.trello.com`, pins today to Fri 2026-11-20. Covers: syntax of both script blocks, scheduling math, archive/refuse/prune rules, standalone editor flows, card face taps + relay + undo + unit chips + flag + handoffs, connector capabilities/deterministic URL/badges/relay/comment flush, dashboard filters. Screenshots land in `test/shots/` (git-ignored).
+Uses the pre-installed Playwright/Chromium (don't `npm install playwright` in the cloud container). Serves the repo locally, replaces `p.trellocdn.com` with a mock `TrelloPowerUp` (shared `__store`, `__sets`, `__modals`, `__caps`), intercepts `api.trello.com`, pins today to Fri 2026-11-20. Covers: syntax of both script blocks, scheduling math, archive/refuse/prune rules, standalone editor flows, v0.4→0.5 migration, card face taps + relay + undo + machine chips + Recently completed + flag + handoffs, template check-boxes, draft Save/Cancel, Cancel changes, connector capabilities/deterministic URL/badges/relay/comment flush, dashboard filters. Screenshots land in `test/shots/` (git-ignored).
 
 ## Deploy
 

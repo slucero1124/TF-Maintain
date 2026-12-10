@@ -131,10 +131,13 @@
   .tbtns{display:flex; gap:4px}
   .tform{background:var(--subtle); border-radius:8px; padding:11px 12px 12px; margin:0 0 10px; display:flex; flex-direction:column; gap:10px}
   .ulist{display:flex; flex-direction:column; gap:4px}
-  .ulist .inl span{font-size:12.5px; min-width:120px}
+  .ulist .inl span{font-size:12.5px; min-width:180px}
+  .lb .lnk{font-size:11px; margin-left:8px}
+  td input[type=checkbox], th input[type=checkbox]{accent-color:var(--blue); width:14px; height:14px; margin:0}
 
   /* ===== editor: picker ===== */
-  .picker{display:grid; grid-template-columns:minmax(0,240px) minmax(0,1fr); gap:16px}
+  .picker{display:grid; grid-template-columns:minmax(0,210px) minmax(0,1fr); gap:16px}
+  .prev th{white-space:normal; vertical-align:bottom} .prev td:nth-child(2){min-width:140px}
   @media (max-width:640px){ .picker{grid-template-columns:1fr} }
   .tpls{display:flex; flex-direction:column; gap:1px; max-height:520px; overflow:auto}
   .tpls .g{font-size:10.5px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--dimmer); padding:10px 8px 3px}
@@ -216,6 +219,7 @@
       <span class="title"><span id="titleIcon"></span>TF-Maintain <span class="ver" id="verInline"></span></span>
       <div class="head-right">
         <span id="saveChip" class="savechip" hidden></span>
+        <button type="button" class="btn ghost" id="cancelAll" disabled title="Undo everything changed since this view was opened">Cancel changes</button>
         <div class="capwrap" title="Trello allows about 4 KB of Power-Up data per card"><div class="cl"><span>Card storage</span><span id="capTxt" class="num"></span></div><div class="capbar"><div class="capfill" id="capFill"></div></div></div>
       </div>
     </div>
@@ -249,7 +253,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.4';
+var VERSION = '0.5';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -273,7 +277,7 @@ var $ = function(id){ return document.getElementById(id); };
 var _idLast = 0;
 function newId(){ var n = Date.now(); if(n <= _idLast) n = _idLast + 1; _idLast = n; return n.toString(36).slice(-6); }
 function clone(o){ return JSON.parse(JSON.stringify(o)); }
-var SITES = [['davis','Davis'],['as','Aggie Square'],['both','Both']];
+var SITES = [['davis','Davis'],['as','Aggie Square']];
 function siteName(s){ for(var i=0;i<SITES.length;i++) if(SITES[i][0]===s) return SITES[i][1]; return ''; }
 
 var IC = {
@@ -336,11 +340,20 @@ function slotStatus(k, ldStr, T){
   return {st: T > due ? 'over' : 'due', open:open, due:due};
 }
 function stRank(s){ return s==='over' ? 2 : s==='due' ? 1 : 0; }
-function isPerUnit(k, units){ return k.ap === 'u' && units && units.length > 0; }
-function statusOf(k, units, T){
+
+/* ----- machines ----------------------------------------------------------
+   A task is either "Not specified" or paired with specific machines. Each
+   machine is stored as one compact key 'Model|Machine' (machine name may be
+   empty), e.g. 'Bambu X1C|#2'. Completion is tracked per machine.          */
+function mKey(model, name){ return String(model||'').trim() + '|' + String(name||'').trim(); }
+function mParts(key){ var i = String(key).indexOf('|'); return i < 0 ? [String(key), ''] : [key.slice(0,i), key.slice(i+1)]; }
+function mLabel(key){ var p = mParts(key); return p[1] || p[0]; }
+function mFull(key){ var p = mParts(key); return p[1] ? p[0] + ' · ' + p[1] : p[0]; }
+function isPerM(k){ return k.ap === 'm' && Array.isArray(k.m) && k.m.length > 0; }
+function statusOf(k, T){
   T = T || today();
-  if(isPerUnit(k, units)){
-    var us = units.map(function(u){ var s = slotStatus(k, (k.lu||{})[u], T); s.u = u; return s; });
+  if(isPerM(k)){
+    var us = k.m.map(function(u){ var s = slotStatus(k, (k.lu||{})[u], T); s.u = u; return s; });
     var worst = 'up', due = null, open = null, nUp = 0;
     us.forEach(function(s){
       if(stRank(s.st) > stRank(worst)) worst = s.st;
@@ -355,31 +368,55 @@ function statusOf(k, units, T){
 function cardCounts(m, T){
   var c = {over:0, due:0, up:0, flags:0};
   if(!m || !Array.isArray(m.k)) return c;
-  m.k.forEach(function(k){ c[statusOf(k, m.u||[], T).st]++; });
+  m.k.forEach(function(k){ c[statusOf(k, T).st]++; });
   c.flags = (m.fl||[]).length;
   return c;
 }
 function badgesFor(m, T){
+  if(m) m = norm(m);
   var c = cardCounts(m, T), out = [];
   if(c.over) out.push({ text: c.over + ' overdue', color:'yellow', icon: iconUri('#5c4400') });
   if(c.due)  out.push({ text: c.due + ' due', color:'blue', icon: iconUri('#09326c') });
   return out;
 }
+function fmtMin(n){
+  n = +n || 0; if(!n) return '';
+  if(n < 60) return n + ' min';
+  var h = Math.floor(n/60), r = n % 60;
+  return r === 30 ? (h + '.5 h') : r ? (h + ' h ' + r + ' min') : (h + ' h');
+}
+function ownList(k){ return Array.isArray(k && k.ow) ? k.ow : []; }
+function ownText(k){ var o = ownList(k); return o.length ? o.join(', ') : 'Anyone'; }
 
 /* ----- card state ----------------------------------------------------------
-   mnt = { v:1, s:site, u:[units], k:[tasks], h:[history], fl:[open flags], q:[queued comments] }
-   task  = { i,n, ev:'2w', w:workdays, md:'l'|'f', an:'YYYY-MM-DD', ap:''|'u', rd:reading label,
-             ow:owner, ld:'YYYY-MM-DD', lu:{unit:'YYYY-MM-DD'}, c:created }
-   hist  = { k:taskId, d:epochSec, by, u:[units]?, p:prev ld (string | {unit:prev}), nt?, r?, f? }
+   mnt = { v:1, s:'davis'|'as'|'', k:[tasks], h:[history], fl:[open flags], q:[queued comments] }
+   task  = { i,n, ev:'2w', w:workdays, md:'l'|'f', an:'YYYY-MM-DD', ap:'m' (specific machines),
+             m:['Model|Machine',...], tn:minutes, rd:reading label, ow:[owners],
+             ld:'YYYY-MM-DD', lu:{machineKey:'YYYY-MM-DD'}, c:created }
+   hist  = { k:taskId, d:epochSec, by, u:[machine keys]?, p:prev ld (string | {key:prev}), nt?, r?, f? }
    flag  = { i, k, d, by, u?, nt? }       queued comment = { i:epochMs, x:text }
-   mntq (separate key, connector-written only) = { h: id of last posted comment } */
-function blank(){ return {v:1, s:'', u:[], k:[], h:[], fl:[], q:[]}; }
+   mntq (separate key, connector-written only) = { h: id of last posted comment }
+   v0.1-0.4 cards had a card-level unit list (u) and ap:'u'; norm() migrates them. */
+function blank(){ return {v:1, s:'', k:[], h:[], fl:[], q:[]}; }
 function norm(d){
   var b = blank();
   if(!d || typeof d !== 'object') return b;
-  if(typeof d.s === 'string') b.s = d.s;
-  ['u','k','h','fl','q'].forEach(function(f){ if(Array.isArray(d[f])) b[f] = d[f]; });
+  if(d.s === 'davis' || d.s === 'as') b.s = d.s;
+  ['k','h','fl','q'].forEach(function(f){ if(Array.isArray(d[f])) b[f] = d[f]; });
   b.k = b.k.filter(function(k){ return k && k.i && typeof k.n === 'string'; });
+  var units = Array.isArray(d.u) ? d.u : [], rk = function(u){ return String(u).indexOf('|') < 0 ? u + '|' : u; };
+  b.k.forEach(function(k){
+    if(typeof k.ow === 'string') k.ow = k.ow ? [k.ow] : [];
+    if(k.ap === 'u'){
+      k.ap = units.length ? 'm' : undefined; if(!k.ap) delete k.ap;
+      k.m = units.map(rk);
+      if(k.lu){ var nl = {}; Object.keys(k.lu).forEach(function(u){ nl[rk(u)] = k.lu[u]; }); k.lu = nl; }
+    }
+  });
+  if(units.length){
+    b.h.forEach(function(e){ if(e.u){ e.u = e.u.map(rk); if(e.p && typeof e.p === 'object'){ var np = {}; Object.keys(e.p).forEach(function(u){ np[rk(u)] = e.p[u]; }); e.p = np; } } });
+    b.fl.forEach(function(f){ if(f.u) f.u = f.u.map(rk); });
+  }
   return b;
 }
 var S = blank(), _qh = 0, _member = '', _t = null, _sim = false, _ready = false, _view = '';
@@ -388,13 +425,19 @@ function taskById(id){ for(var i=0;i<S.k.length;i++) if(S.k[i].i === id) return 
 function stateBytes(){ return JSON.stringify({mnt:S}).length; }
 function nowSec(){ return window.__TODAY ? Math.floor(pYmd(window.__TODAY).getTime()/1000) + 43200 : Math.floor(Date.now()/1000); }
 function dateOfEntry(e){ var d = new Date(e.d*1000); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+/* every machine used on this card (the pool offered when pairing a task) */
+function cardMachines(extra){
+  var seen = {}, out = [];
+  S.k.concat(extra ? [extra] : []).forEach(function(k){ (k.m||[]).forEach(function(u){ if(!seen[u]){ seen[u] = 1; out.push(u); } }); });
+  return out.sort(function(a,b){ return mFull(a).localeCompare(mFull(b), undefined, {numeric:true}); });
+}
 
 /* comments: queued in card data, posted later by the connector (REST) */
 function queueComment(text){
   var last = S.q.length ? S.q[S.q.length-1].i : 0, i = Math.max(Date.now(), last+1, _qh+1);
   S.q.push({i:i, x:text});
 }
-function taskLabel(k, units){ return (k ? k.n : '(removed task)') + (units && units.length ? ' (' + units.join(', ') + ')' : ''); }
+function taskLabel(k, units){ return (k ? k.n : '(removed task)') + (units && units.length ? ' (' + units.map(mLabel).join(', ') + ')' : ''); }
 function stamp(){ var T = today(); return MO[T.getMonth()] + ' ' + T.getDate() + ', ' + T.getFullYear(); }
 function flagComment(k, units, note){
   return 'TF-Maintain: issue flagged\nTask: ' + taskLabel(k, units) + '\nBy: ' + (_member || 'staff') + ', ' + stamp() + (note ? '\nNote: ' + note : '');
@@ -430,7 +473,7 @@ function mutate(fn){
   if(stateBytes() > CONFIG.MAX_BYTES){
     S = JSON.parse(snap);
     var pend = S.q.length;
-    if(_warnFn) _warnFn('Card storage is full, so that change was not saved.' + (pend ? ' ' + pend + ' comment' + (pend>1?'s are':' is') + ' waiting to be posted; once a member who has authorized TF-Maintain opens this card they post and free space.' : ' Remove tasks or units, or shorten notes.'));
+    if(_warnFn) _warnFn('Card storage is full, so that change was not saved.' + (pend ? ' ' + pend + ' comment' + (pend>1?'s are':' is') + ' waiting to be posted; once a member who has authorized TF-Maintain opens this card they post and free space.' : ' Remove tasks or machines, or shorten notes.'));
     return false;
   }
   return true;
@@ -462,21 +505,23 @@ function addFlag(k, units, note){
   queueComment(flagComment(k, units, note));
 }
 function clearFlag(id){ S.fl = S.fl.filter(function(f){ return f.i !== id; }); }
-/* today's completions for a task: {any, units:{u:true}} */
-function doneToday(k){
-  var T = today().getTime(), r = {any:false, units:{}};
+/* completions in the last 24 hours ("Recently completed" on the face; undoable) */
+var RECENT_SEC = 86400;
+function isRecent(e){ return nowSec() - e.d < RECENT_SEC && nowSec() - e.d > -RECENT_SEC; }
+function doneRecent(k){
+  var r = {any:false, units:{}, last:0};
   S.h.forEach(function(e){
-    if(e.k !== k.i || dateOfEntry(e).getTime() !== T) return;
-    r.any = true; (e.u||[]).forEach(function(u){ r.units[u] = true; });
+    if(e.k !== k.i || !isRecent(e)) return;
+    r.any = true; if(e.d > r.last){ r.last = e.d; r.by = e.by; }
+    (e.u||[]).forEach(function(u){ r.units[u] = true; });
   });
   return r;
 }
-/* undo today's completion(s) of a task, optionally just one unit */
-function undoToday(k, unit){
-  var T = today().getTime();
+/* undo recent completion(s) of a task, optionally just one machine */
+function undoRecent(k, unit){
   for(var j = S.h.length-1; j >= 0; j--){
     var e = S.h[j];
-    if(e.k !== k.i || dateOfEntry(e).getTime() !== T) continue;
+    if(e.k !== k.i || !isRecent(e)) continue;
     if(e.u){
       var us = unit ? e.u.filter(function(u){ return u === unit; }) : e.u.slice();
       us.forEach(function(u){
@@ -496,79 +541,85 @@ function undoToday(k, unit){
 }
 
 /* ----- templates ----------------------------------------------------------
-   Built-in starting points grounded in the TF fleet. Intervals are sensible
-   defaults, not manufacturer schedules: staff tune them per card.
-   Task tuple: [name, interval, window workdays, applies ('u' = each unit),
-                reading label, owner, schedule ('' = from last, 'f:m1' = fixed
-                on day 1 of the month, 'f:w1' = fixed weekly from Monday)]   */
+   Built-in starting points grounded in the TF fleet. Intervals and times are
+   sensible defaults, not manufacturer schedules: staff tune them per card.
+   Canonical task tuple:
+     [name, interval, window workdays, machines ('u' = the template's models,
+      or ['Model|Machine',...] or ''), reading label, [owners],
+      schedule ('' = from last, 'f:m1' = fixed day 1 monthly, 'f:w1' = fixed
+      weekly from Monday, 'fYYYY-MM-DD' = saved anchor), minutes needed]     */
+function T_(name, ev, w, mins, o){ o = o || {}; return [name, ev, w, o.u ? 'u' : '', o.rd||'', o.ow ? [o.ow] : [], o.s||'', mins||0]; }
+var FLEET_MODELS = ['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','OrangeStorm Giga','Stratasys F-120','Vision Miner 22 IDEX','Markforged Mark II',
+  'HP Jet Fusion 5200','HP Jet Fusion 580 Color','Form 3B','Form 3BL','Form 4B','Form 4BL','Stratasys J5 MediJet','Stratasys J5 Digital Anatomy',
+  'CADworks3D ProFluidics 285D','Filabot EX2','Kern Micro 24 (200W)','Kern LC50 LaserCELL (450W)','Kern FC50 FiberCELL (1000W)','HAAS UMC 500','HAAS SR-3015',
+  'Kent KTM-3VKF','Acer E-Mill','Jet GBH-1340A','Shopbot 4x4','Shaper Origin','Wazer Pro','Langmuir Titan 25T','Formech 450 DT','Silhouette Cameo 4 Pro',
+  'Morgan Press GT-100T','LMS PIM-MODEL-150A','eufyMake E1 UV Printer'];
 var BUILTIN = [
  {id:'fdm', g:'3D printing', n:'FDM printer fleet', u:['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','OrangeStorm Giga'], k:[
-   ['Clean build plates (IPA)','1w',3,'u'],['Wipe enclosures, empty purge bins','1w',3],
-   ['Inspect nozzles, clear partial clogs','2w',3,'u'],['Check belt tension','1m',5,'u'],
-   ['Clean and lubricate rods and lead screws','3m',5,'u','','Technician'],['Filament dry box humidity','1w',3,'','% RH']]},
+   T_('Clean build plates (IPA)','1w',3,5,{u:1}), T_('Wipe enclosures, empty purge bins','1w',3,15),
+   T_('Inspect nozzles, clear partial clogs','2w',3,10,{u:1}), T_('Check belt tension','1m',5,10,{u:1}),
+   T_('Clean and lubricate rods and lead screws','3m',5,30,{u:1, ow:'Technician'}), T_('Filament dry box humidity','1w',3,5,{rd:'% RH'})]},
  {id:'fdmi', g:'3D printing', n:'Industrial FDM (F-120, Mark II)', u:['Stratasys F-120','Markforged Mark II'], k:[
-   ['Empty purge bin, clean tip wipe','1w',3,'u'],['Check model and support material levels','1w',3,'u'],
-   ['Clean and level print bed','2w',3,'u'],['Inspect nozzles and drive gears','1m',5,'u','','Technician']]},
+   T_('Empty purge bin, clean tip wipe','1w',3,10,{u:1}), T_('Check model and support material levels','1w',3,5,{u:1}),
+   T_('Clean and level print bed','2w',3,15,{u:1}), T_('Inspect nozzles and drive gears','1m',5,30,{u:1, ow:'Technician'})]},
  {id:'sla', g:'3D printing', n:'SLA printer fleet (Formlabs)', u:['Form 3B','Form 3BL','Form 4B','Form 4BL'], k:[
-   ['Inspect resin tanks for cured film and damage','1w',2,'u'],['Wipe build platforms','1w',3,'u'],
-   ['Form Wash IPA concentration','2w',3,'','% IPA'],['Clean optical window','1m',3,'u'],
-   ['Clean Form Cure turntable and reflector','1m',3],['Resin and IPA waste to hazardous waste','1m',5,'','','Technician']]},
- {id:'mjf', g:'3D printing', n:'HP Jet Fusion (MJF)', u:['Jet Fusion 5200','Jet Fusion 580 Color'], k:[
-   ['Clean processing station and sieve','1w',2],['Printhead health check','1w',2,'u'],
-   ['Powder stock and refresh ratio','1w',3,'','kg fresh'],['Inspect and clean fusing lamps','1m',3,'u','','Technician'],
-   ['Clean build unit and vacuum filters','1m',5]]},
- {id:'pj', g:'3D printing', n:'Stratasys J5 PolyJet', u:['J5 MediJet','J5 Digital Anatomy'], k:[
-   ['Clean printheads and roller wiper','1w',2,'u'],['Pattern test','1w',2,'u'],
-   ['Empty waste container','2w',3,'u'],['UV lamp hours','1m',3,'u','hrs']]},
+   T_('Inspect resin tanks for cured film and damage','1w',2,10,{u:1}), T_('Wipe build platforms','1w',3,5,{u:1}),
+   T_('Form Wash IPA concentration','2w',3,10,{rd:'% IPA'}), T_('Clean optical window','1m',3,10,{u:1}),
+   T_('Clean Form Cure turntable and reflector','1m',3,15), T_('Resin and IPA waste to hazardous waste','1m',5,30,{ow:'Technician'})]},
+ {id:'mjf', g:'3D printing', n:'HP Jet Fusion (MJF)', u:['HP Jet Fusion 5200','HP Jet Fusion 580 Color'], k:[
+   T_('Clean processing station and sieve','1w',2,45), T_('Printhead health check','1w',2,15,{u:1}),
+   T_('Powder stock and refresh ratio','1w',3,10,{rd:'kg fresh'}), T_('Inspect and clean fusing lamps','1m',3,30,{u:1, ow:'Technician'}),
+   T_('Clean build unit and vacuum filters','1m',5,60)]},
+ {id:'pj', g:'3D printing', n:'Stratasys J5 PolyJet', u:['Stratasys J5 MediJet','Stratasys J5 Digital Anatomy'], k:[
+   T_('Clean printheads and roller wiper','1w',2,15,{u:1}), T_('Pattern test','1w',2,10,{u:1}),
+   T_('Empty waste container','2w',3,10,{u:1}), T_('UV lamp hours','1m',3,5,{u:1, rd:'hrs'})]},
  {id:'mf', g:'3D printing', n:'CADworks3D ProFluidics 285D', u:[], k:[
-   ['Inspect vat film, filter resin','1w',3],['Clean build plate','1w',3],['Clean projector glass','1m',3]]},
+   T_('Inspect vat film, filter resin','1w',3,15), T_('Clean build plate','1w',3,10), T_('Clean projector glass','1m',3,10)]},
  {id:'haas', g:'Machining', n:'HAAS UMC 500', u:[], k:[
-   ['Coolant concentration','1w',2,'','% Brix'],['Coolant level, top off','1w',2],
-   ['Clear chips, wipe enclosure and windows','1w',3],['Drain air regulator / filter bowl','2w',3],
-   ['Way lube and spindle oil levels','2w',3],['Clean chip screens and conveyor','1m',5],
-   ['Inspect tool holders and pull studs','3m',5,'','','Engineer'],['Probe calibration','3m',5,'','','Engineer']]},
+   T_('Coolant concentration','1w',2,5,{rd:'% Brix'}), T_('Coolant level, top off','1w',2,10),
+   T_('Clear chips, wipe enclosure and windows','1w',3,20), T_('Drain air regulator / filter bowl','2w',3,5),
+   T_('Way lube and spindle oil levels','2w',3,10), T_('Clean chip screens and conveyor','1m',5,30),
+   T_('Inspect tool holders and pull studs','3m',5,45,{ow:'Engineer'}), T_('Probe calibration','3m',5,30,{ow:'Engineer'})]},
  {id:'router', g:'Machining', n:'CNC routers (SR-3015, Shopbot)', u:['HAAS SR-3015','Shopbot 4x4'], k:[
-   ['Vacuum table and spoilboard','1w',3,'u'],['Empty dust collector','1w',3],
-   ['Inspect collets and bits','1m',5,'u'],['Clean and lube rails and screws','1m',5,'u','','Technician']]},
+   T_('Vacuum table and spoilboard','1w',3,15,{u:1}), T_('Empty dust collector','1w',3,15),
+   T_('Inspect collets and bits','1m',5,15,{u:1}), T_('Clean and lube rails and screws','1m',5,30,{u:1, ow:'Technician'})]},
  {id:'manual', g:'Machining', n:'Manual mill and lathe', u:['Kent KTM-3VKF','Acer E-Mill','Jet GBH-1340A'], k:[
-   ['Clean chips, oil exposed ways','1w',3,'u'],['Check oil sight glasses','1m',3,'u'],
-   ['Inspect guards and e-stops','1m',3,'u']]},
+   T_('Clean chips, oil exposed ways','1w',3,15,{u:1}), T_('Check oil sight glasses','1m',3,5,{u:1}),
+   T_('Inspect guards and e-stops','1m',3,10,{u:1})]},
  {id:'co2', g:'Cutting', n:'Kern CO2 laser', u:[], k:[
-   ['Clean lens and mirrors','1w',2],['Drain air assist compressor','2w',3],
-   ['Chiller water level and temperature','1m',3,'','°C'],['Clean honeycomb bed and debris tray','1m',3],
-   ['Exhaust and filter check','3m',5,'','','Technician']]},
+   T_('Clean lens and mirrors','1w',2,20), T_('Drain air assist compressor','2w',3,5),
+   T_('Chiller water level and temperature','1m',3,5,{rd:'°C'}), T_('Clean honeycomb bed and debris tray','1m',3,30),
+   T_('Exhaust and filter check','3m',5,30,{ow:'Technician'})]},
  {id:'fiber', g:'Cutting', n:'Kern FC50 FiberCELL (1000W)', u:[], k:[
-   ['Clean protective window','1w',2],['Chiller water level and temperature','1m',3,'','°C'],
-   ['Clean slats and debris tray','1m',3],['Fume extraction filter check','3m',5]]},
+   T_('Clean protective window','1w',2,10), T_('Chiller water level and temperature','1m',3,5,{rd:'°C'}),
+   T_('Clean slats and debris tray','1m',3,30), T_('Fume extraction filter check','3m',5,20)]},
  {id:'wj', g:'Cutting', n:'Wazer Pro waterjet', u:[], k:[
-   ['Empty abrasive waste bucket','1w',3],['Abrasive level','1w',3,'','lb'],
-   ['Inspect nozzle and focusing tube','1m',3],['Change tank water','1m',5]]},
+   T_('Empty abrasive waste bucket','1w',3,15), T_('Abrasive level','1w',3,5,{rd:'lb'}),
+   T_('Inspect nozzle and focusing tube','1m',3,15), T_('Change tank water','1m',5,45)]},
  {id:'vinyl', g:'Cutting', n:'Silhouette Cameo 4 Pro', u:[], k:[
-   ['Clean cutting mat','2w',5],['Inspect and replace blade','1m',5]]},
+   T_('Clean cutting mat','2w',5,5), T_('Inspect and replace blade','1m',5,10)]},
  {id:'uv', g:'Other equipment', n:'eufyMake E1 UV printer', u:[], k:[
-   ['Nozzle check print','1w',2],['Clean wiper and capping station','1w',3],
-   ['Ink levels','1w',3],['Clean print platform and carriage rails','1m',5]]},
+   T_('Nozzle check print','1w',2,10), T_('Clean wiper and capping station','1w',3,15),
+   T_('Ink levels','1w',3,5), T_('Clean print platform and carriage rails','1m',5,20)]},
  {id:'vac', g:'Other equipment', n:'Formech 450 DT vacuum former', u:[], k:[
-   ['Clean platen and heater guard','1m',5],['Inspect seals and gaskets','3m',5]]},
+   T_('Clean platen and heater guard','1m',5,20), T_('Inspect seals and gaskets','3m',5,15)]},
  {id:'mold', g:'Other equipment', n:'Injection presses', u:['Morgan Press GT-100T','LMS PIM-MODEL-150A'], k:[
-   ['Purge and clean barrel and nozzle','1m',5,'u'],['Inspect mold faces and vents','1m',5,'u'],
-   ['Check air and hydraulic lines','3m',5,'u','','Engineer']]},
+   T_('Purge and clean barrel and nozzle','1m',5,30,{u:1}), T_('Inspect mold faces and vents','1m',5,15,{u:1}),
+   T_('Check air and hydraulic lines','3m',5,20,{u:1, ow:'Engineer'})]},
  {id:'brake', g:'Other equipment', n:'Langmuir Titan 25T press brake', u:[], k:[
-   ['Clean and inspect dies','1m',5],['Inspect guards and controls','1m',5],['Lubricate per manual','3m',5]]},
+   T_('Clean and inspect dies','1m',5,15), T_('Inspect guards and controls','1m',5,10), T_('Lubricate per manual','3m',5,20)]},
  {id:'chores', g:'Facility', n:'Student chores', u:[], k:[
-   ['Sweep shop floor','2w',3],['Wipe down workbenches','1w',3],
-   ['Dust shelves and work surfaces','1m',5],['Check filament and resin stock','1w',3],
-   ['Empty trash and recycling','1w',2],['Restock gloves and safety glasses','2w',3]]},
+   T_('Sweep shop floor','2w',3,30), T_('Wipe down workbenches','1w',3,15),
+   T_('Dust shelves and work surfaces','1m',5,30), T_('Check filament and resin stock','1w',3,15),
+   T_('Empty trash and recycling','1w',2,10), T_('Restock gloves and safety glasses','2w',3,10)]},
  {id:'safety', g:'Facility', n:'Safety checks', u:[], k:[
-   ['Flush eyewash station','1w',2,'','','','f:w1'],['Fire extinguisher visual check','1m',3,'','','','f:m1'],
-   ['First aid kit restock check','1m',3],['Hazardous waste labels and lids','1w',2],
-   ['Exits and walkways clear','1m',3]]},
- {id:'air', g:'Facility', n:'Shop air compressor', u:[], k:[
-   ['Drain tank','1w',3],['Line pressure','1w',3,'','psi'],['Inspect intake filter','3m',5,'','','Technician']]},
+   T_('Flush eyewash station','1w',2,5,{s:'f:w1'}), T_('Fire extinguisher visual check','1m',3,10,{s:'f:m1'}),
+   T_('First aid kit restock check','1m',3,10), T_('Hazardous waste labels and lids','1w',2,10),
+   T_('Exits and walkways clear','1m',3,5)]},
  {id:'dust', g:'Facility', n:'Dust collection and fume extraction', u:[], k:[
-   ['Empty collection bins','2w',3],['Filter pressure check','1m',3,'','Pa'],['Inspect ducting and gates','3m',5]]}
+   T_('Empty collection bins','2w',3,20), T_('Filter pressure check','1m',3,5,{rd:'Pa'}), T_('Inspect ducting and gates','3m',5,20)]}
 ];
-var BOARD_T = {};   // board-shared 'mntT': {id:{n, u, k, g?}} -- custom templates + edited built-ins
+var BOARD_T = {};   // board-shared 'mntT': {id:{n, u?, k:[tuples]}} -- custom templates + edited built-ins
 function tplList(){
   var out = [];
   Object.keys(BOARD_T).forEach(function(id){
@@ -589,24 +640,34 @@ function resolveAnchor(spec){
   if(m[1]==='m'){ var day = Math.min(+m[2], 28), d = new Date(T.getFullYear(), T.getMonth(), day); if(d < T) d = new Date(T.getFullYear(), T.getMonth()+1, day); return ymd(d); }
   var wd = +m[2] % 7, fwd = (wd - T.getDay() + 7) % 7; return ymd(addD(T, fwd));
 }
-function taskFromTuple(r){
+/* machines a tuple pairs with, given its template's model list */
+function tupleMachines(r, models){
+  if(Array.isArray(r[3])) return r[3].slice();
+  if(r[3] === 'u') return (models||[]).map(function(x){ return String(x).indexOf('|') < 0 ? x + '|' : x; });
+  return [];
+}
+function taskFromTuple(r, models){
   var k = {i:newId(), n:String(r[0]||'Task'), ev:r[1]||'1w', w:+r[2]||3, md:'l', c:ymd(today())};
-  if(r[3]==='u') k.ap = 'u';
+  var ms = tupleMachines(r, models); if(ms.length){ k.ap = 'm'; k.m = ms; }
   if(r[4]) k.rd = r[4];
-  if(r[5]) k.ow = r[5];
+  var ow = Array.isArray(r[5]) ? r[5] : (r[5] ? [r[5]] : []); if(ow.length) k.ow = ow.slice();
   if(r[6] && r[6].indexOf('f:')===0){ k.md = 'f'; k.an = resolveAnchor(r[6]); }
   else if(r[6] && /^f\d{4}/.test(r[6])){ k.md = 'f'; k.an = r[6].slice(1); }
+  if(+r[7]) k.tn = +r[7];
   return k;
 }
 function tupleFromTask(k){
   var sched = k.md==='f' ? 'f' + (k.an||'') : '';
-  var r = [k.n, k.ev, k.w, k.ap==='u'?'u':'', k.rd||'', k.ow||'', sched];
-  while(r.length > 3 && !r[r.length-1]) r.pop();
+  var r = [k.n, k.ev, k.w, isPerM(k) ? k.m.slice() : '', k.rd||'', ownList(k).slice(), sched, k.tn||0];
+  while(r.length > 3 && (!r[r.length-1] || (Array.isArray(r[r.length-1]) && !r[r.length-1].length))) r.pop();
   return r;
 }
-function applyTemplate(tp){
-  (tp.u||[]).forEach(function(u){ if(S.u.indexOf(u) < 0) S.u.push(u); });
-  (tp.k||[]).forEach(function(r){ S.k.push(Array.isArray(r) ? taskFromTuple(r) : taskFromTuple(tupleFromTask(r))); });
+/* add tasks from a template (or another card); sel = indexes to include (all when omitted) */
+function applyTemplate(tp, sel){
+  (tp.k||[]).forEach(function(r, i){
+    if(sel && !sel[i]) return;
+    S.k.push(taskFromTuple(Array.isArray(r) ? r : tupleFromTask(r), tp.u));
+  });
 }
 
 /* ----- persistence --------------------------------------------------------
@@ -625,7 +686,7 @@ function saveNow(){
   if(!_t) return;
   try{
     var p = _t.set('card','shared', payload);
-    if(p && p.then) p.then(function(){ saveChip('Saved'); setTimeout(function(){ saveChip(''); }, 1500); },
+    if(p && p.then) return p.then(function(){ saveChip('Saved'); setTimeout(function(){ saveChip(''); }, 1500); },
                           function(){ relay('save', payload); saveChip('Saved via relay'); });
   }catch(e){ relay('save', payload); }
 }
@@ -683,23 +744,27 @@ function fetchBoardCards(){
 var _toastTimer = null;
 function svToast(msg){ var el = $('svToast'); if(!el) return; el.textContent = msg || ''; clearTimeout(_toastTimer); if(msg) _toastTimer = setTimeout(function(){ el.textContent = ''; sizeFace(); }, 4000); sizeFace(); }
 function sizeFace(){ try{ if(_t && _t.sizeTo) _t.sizeTo('#summaryView'); }catch(e){} }
-function ownTag(k){ return k.ow ? ' · ' + esc(k.ow) : ''; }
-function svTaskRow(k, st, dt){
-  var per = isPerUnit(k, S.u), cls = (st.st==='up' ? 'done' : st.st);
+function agoText(sec){ var d = nowSec() - sec; if(d < 3600) return 'just now'; var h = Math.round(d/3600); return h + ' h ago'; }
+function svTaskRow(k, st, dr){
+  var per = isPerM(k), cls = (st.st==='up' ? 'done' : st.st);
   var meta;
   if(st.st === 'over') meta = '<b>Overdue</b> · was due ' + fmtS(st.due);
   else if(st.st === 'due') meta = '<b>Due by ' + fmtL(st.due) + '</b>';
-  else meta = 'Done today · next opens ' + fmtS(st.open);
-  meta += ' · ' + evText(k.ev).toLowerCase() + ownTag(k);
-  var h = '<div class="sv-t ' + cls + '"><button class="sv-chk" data-a="chk" data-k="' + k.i + '" aria-label="' + (st.st==='up' ? 'Undo today' : 'Mark done') + '">' + IC.check + '</button><div>';
+  else meta = 'Done' + (dr.by ? ' by ' + esc(dr.by) : '') + ', ' + agoText(dr.last) + ' · next opens ' + fmtS(st.open);
+  if(st.st !== 'up'){
+    meta += ' · ' + evText(k.ev).toLowerCase();
+    if(k.tn) meta += ' · ' + fmtMin(k.tn);
+    if(ownList(k).length) meta += ' · ' + esc(ownText(k));
+  }
+  var h = '<div class="sv-t ' + cls + '"><button class="sv-chk" data-a="chk" data-k="' + k.i + '" aria-label="' + (st.st==='up' ? 'Undo' : 'Mark done') + '">' + IC.check + '</button><div>';
   h += '<div class="sv-n">' + esc(k.n) + (per && st.st!=='up' ? ' <span class="hint">' + st.doneN + '/' + st.total + '</span>' : '') + '</div><div class="sv-m">' + meta + '</div>';
   if(per && st.st !== 'up'){
     h += '<div class="sv-u">' + st.units.map(function(us){
       var on = us.st === 'up';
-      return '<button class="sv-uc' + (on ? ' on' : (us.st==='over' ? ' over' : '')) + '" data-a="unit" data-k="' + k.i + '" data-u="' + esc(us.u) + '"' + (on ? ' title="Done; next opens ' + fmtS(us.open) + '"' : '') + '>' + (on ? IC.check : '') + esc(us.u) + '</button>';
+      return '<button class="sv-uc' + (on ? ' on' : (us.st==='over' ? ' over' : '')) + '" data-a="unit" data-k="' + k.i + '" data-u="' + esc(us.u) + '" title="' + esc(mFull(us.u)) + (on ? ': done, next opens ' + fmtS(us.open) : '') + '">' + (on ? IC.check : '') + esc(mLabel(us.u)) + '</button>';
     }).join('') + '</div>';
   }
-  h += '</div><div class="sv-a"><button class="sv-ic" data-a="note" data-k="' + k.i + '" title="Log with note or reading">' + IC.note + '</button><button class="sv-ic" data-a="flag" data-k="' + k.i + '" title="Flag an issue">' + IC.flag + '</button></div></div>';
+  h += '</div><div class="sv-a"><button class="sv-ic" data-a="note" data-k="' + k.i + '" title="Log with a note">' + IC.note + '</button><button class="sv-ic" data-a="flag" data-k="' + k.i + '" title="Flag an issue">' + IC.flag + '</button></div></div>';
   return h;
 }
 function renderSummary(){
@@ -710,12 +775,14 @@ function renderSummary(){
   }
   var T = today(), over = [], due = [], done = [], up = [];
   S.k.forEach(function(k){
-    var st = statusOf(k, S.u, T), dt = doneToday(k), row = {k:k, st:st, dt:dt};
+    var st = statusOf(k, T), dr = doneRecent(k), row = {k:k, st:st, dr:dr};
     if(st.st === 'over') over.push(row); else if(st.st === 'due') due.push(row);
-    else if(dt.any) done.push(row); else up.push(row);
+    else if(dr.any) done.push(row); else up.push(row);
   });
   var byDue = function(a,b){ return a.st.due - b.st.due; };
   over.sort(byDue); due.sort(byDue); up.sort(function(a,b){ return a.st.open - b.st.open; });
+  done.sort(function(a,b){ return b.dr.last - a.dr.last; });
+  var row = function(r){ return svTaskRow(r.k, r.st, r.dr); };
   var h = '<div class="sv-box">';
   if(S.fl.length){
     h += '<div class="sv-g over">Open issues</div>';
@@ -724,10 +791,10 @@ function renderSummary(){
       h += '<div class="sv-f">' + IC.flag + '<div><div class="sv-n">' + esc(taskLabel(k, f.u)) + '</div><div class="sv-m">Flagged' + (f.by ? ' by ' + esc(f.by) : '') + ', ' + fmtS(d) + (f.nt ? ' · ' + esc(f.nt) : '') + '</div></div><button class="sv-btn" data-a="clear" data-f="' + esc(f.i) + '">Clear</button></div>';
     });
   }
-  if(over.length) h += '<div class="sv-g over">Overdue</div>' + over.map(function(r){ return svTaskRow(r.k, r.st, r.dt); }).join('');
-  if(due.length)  h += '<div class="sv-g due">Due now</div>' + due.map(function(r){ return svTaskRow(r.k, r.st, r.dt); }).join('');
-  if(done.length) h += '<div class="sv-g">Done today</div>' + done.map(function(r){ return svTaskRow(r.k, r.st, r.dt); }).join('');
-  if(!over.length && !due.length && !done.length) h += '<div class="sv-none">Nothing due</div>';
+  if(over.length) h += '<div class="sv-g over">Overdue</div>' + over.map(row).join('');
+  if(due.length)  h += '<div class="sv-g due">Due now</div>' + due.map(row).join('');
+  if(!over.length && !due.length) h += '<div class="sv-none">Nothing due</div>';
+  if(done.length) h += '<div class="sv-g">Recently completed</div>' + done.map(row).join('');
   if(up.length){
     h += '<div class="sv-up">' + up.length + ' upcoming · next: ' + up.slice(0,2).map(function(r){ return esc(r.k.n) + ' (' + fmtS(r.st.open) + ')'; }).join(', ') + (up.length > 2 ? '…' : '') + '</div>';
   }
@@ -747,18 +814,18 @@ function onSummaryClick(e){
   if(a === 'note' && k){ openEditor('&task=' + encodeURIComponent(k.i) + '&do=log'); return; }
   var ok = mutate(function(){
     if(a === 'chk' && k){
-      var st = statusOf(k, S.u);
-      if(st.st === 'up'){ if(undoToday(k)) msg = 'Undone: ' + k.n; }
-      else if(isPerUnit(k, S.u)){
+      var st = statusOf(k);
+      if(st.st === 'up'){ if(undoRecent(k)) msg = 'Undone: ' + k.n; }
+      else if(isPerM(k)){
         var dueU = st.units.filter(function(u){ return u.st !== 'up'; }).map(function(u){ return u.u; });
-        logDone(k, dueU); msg = 'Logged: ' + k.n + ' (' + dueU.join(', ') + '). Tap again to undo.';
+        logDone(k, dueU); msg = 'Logged: ' + k.n + ' (' + dueU.map(mLabel).join(', ') + '). Tap again to undo.';
       } else { logDone(k, null); msg = 'Logged: ' + k.n + '. Tap again to undo.'; }
     } else if(a === 'unit' && k){
       var u = b.getAttribute('data-u'), us = slotStatus(k, (k.lu||{})[u], today());
       if(us.st === 'up'){
-        if(doneToday(k).units[u]){ undoToday(k, u); msg = 'Undone: ' + u; }
-        else msg = u + ' is done; next opens ' + fmtS(us.open) + '.';
-      } else { logDone(k, [u]); msg = 'Logged: ' + k.n + ' on ' + u + '.'; }
+        if(doneRecent(k).units[u]){ undoRecent(k, u); msg = 'Undone: ' + mLabel(u); }
+        else msg = mLabel(u) + ' is done; next opens ' + fmtS(us.open) + '.';
+      } else { logDone(k, [u]); msg = 'Logged: ' + k.n + ' on ' + mLabel(u) + '.'; }
     } else if(a === 'flag' && k){
       addFlag(k, null, ''); msg = 'Issue flagged. A comment will be posted on this card; add details in the comment or the expanded view.';
     } else if(a === 'clear'){
@@ -787,48 +854,42 @@ function initSummary(){
   if(!_member){ try{ _t.member('fullName','username').then(function(m){ _member = memberTagFrom(m) || ''; }); }catch(e){} }
   [400,1000,2000].forEach(function(ms){ setTimeout(sizeFace, ms); });
   try{ new ResizeObserver(function(){ sizeFace(); }).observe($('summaryView')); }catch(e){}
+  setInterval(function(){ if(!_saveTimer) renderSummary(); }, 600000);   // let "Recently completed" age out
 }
 
-/* height estimate for the face iframe (the face's own sizeTo may not work) */
+/* starting height for the face iframe (the face then sizes itself) */
 function estimateFaceHeight(m){
   if(!hasRoutine(m)) return 44;
-  var T = today(), h = 16, groups = 0, rows = 0, chipRows = 0, anyDone = false, upcoming = 0;
+  var T = today(), h = 16, rows = 0, chipRows = 0, anyDone = false, upcoming = 0, nOver = 0, nDue = 0;
   var saveS = S; S = norm(m);
   S.k.forEach(function(k){
-    var st = statusOf(k, S.u, T);
-    if(st.st !== 'up'){ rows++; if(isPerUnit(k, S.u)) chipRows += Math.ceil(S.u.length / 4); }
-    else if(doneToday(k).any){ rows++; anyDone = true; }
+    var st = statusOf(k, T);
+    if(st.st !== 'up'){ rows++; if(st.st === 'over') nOver++; else nDue++; if(isPerM(k)) chipRows += Math.ceil(k.m.length / 4); }
+    else if(doneRecent(k).any){ rows++; anyDone = true; }
     else upcoming++;
   });
-  var c = cardCounts(m, T);
-  groups = (c.over?1:0) + (c.due?1:0) + (anyDone?1:0) + (S.fl.length?1:0);
-  S = saveS;
-  h += groups * 26 + rows * 46 + chipRows * 26 + (m.fl||[]).length * 46;
-  if(!rows) h += 30;
+  var groups = (nOver?1:0) + (nDue?1:0) + (anyDone?1:0) + (S.fl.length?1:0);
+  h += groups * 26 + rows * 46 + chipRows * 26 + S.fl.length * 46;
+  if(!nOver && !nDue) h += 30;
   if(upcoming) h += 30;
+  S = saveS;
   return Math.min(720, h + 34);
 }
 
 /* ===================== editor ===================== */
-var E = {open:null, mode:'', pick:null, picker:false, confirmRm:false, saveTpl:false, copyCards:null, copyErr:'', members:[], auth:null};
+var E = {open:null, mode:'', draft:null, isNew:false, pick:null, sel:null, picker:false, confirmRm:false, saveTpl:false, copyCards:null, copyErr:'', members:[], auth:null};
+var _openSnap = null;
 function warn(msg){ var w = $('warn'); if(!w) return; if(!msg){ w.hidden = true; return; } w.hidden = false; w.textContent = msg; clearTimeout(warn._t); warn._t = setTimeout(function(){ w.hidden = true; }, 9000); }
 function updateCap(){
   var b = stateBytes(), pct = Math.min(100, Math.round(b / CONFIG.MAX_BYTES * 100));
   var f = $('capFill'); if(f){ f.style.width = pct + '%'; f.className = 'capfill' + (pct >= 85 ? ' warn' : ''); }
   var tx = $('capTxt'); if(tx) tx.textContent = pct + '%';
+  var ca = $('cancelAll'); if(ca) ca.disabled = _openSnap === null || JSON.stringify(S) === _openSnap;
 }
 function segHtml(id, opts, val, attrs){
   return '<div class="seg" id="' + id + '">' + opts.map(function(o){ return '<button type="button" data-v="' + esc(o[0]) + '" aria-pressed="' + (o[0]===val) + '"' + (o[2] ? ' disabled' : '') + ' ' + (attrs||'') + '>' + esc(o[1]) + '</button>'; }).join('') + '</div>';
 }
 function renderSite(){ $('siteSeg').innerHTML = SITES.map(function(s){ return '<button type="button" data-v="' + s[0] + '" aria-pressed="' + (S.s===s[0]) + '">' + s[1] + '</button>'; }).join(''); }
-function ownerOptions(cur){
-  var opts = [['', 'Anyone']];
-  CONFIG.ROLES.forEach(function(r){ opts.push([r, r + 's (role)']); });
-  var people = E.members.slice(); if(_member && people.indexOf(_member) < 0) people.push(_member);
-  if(cur && CONFIG.ROLES.indexOf(cur) < 0 && people.indexOf(cur) < 0) people.push(cur);
-  people.sort().forEach(function(p){ opts.push([p, p]); });
-  return opts.map(function(o){ return '<option value="' + esc(o[0]) + '"' + (o[0]===(cur||'') ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
-}
 function schedText(k){
   var s = evText(k.ev) + ', ' + k.w + ' workday' + (k.w===1?'':'s') + ' to finish';
   if(k.md === 'f') s += ', fixed from ' + fmtS(pYmd(k.an));
@@ -839,36 +900,59 @@ function statusPill(st){
   if(st.st === 'due') return '<span class="pill due">Due</span>';
   return '<span class="pill" title="Next opens ' + fmtL(st.open) + '">Next ' + MO[st.open.getMonth()] + ' ' + st.open.getDate() + '</span>';
 }
-function taskEditForm(k){
-  var e = parseEv(k.ev), per = k.ap === 'u';
-  var h = '<div class="tform" data-k="' + k.i + '">';
-  h += '<div class="fl"><label for="f_n">Task</label><input class="fin" id="f_n" data-f="n" maxlength="80" value="' + esc(k.n) + '"></div>';
+function machinesText(k){
+  if(!isPerM(k)) return 'not specified';
+  var l = k.m.map(mLabel);
+  return l.length > 3 ? l.slice(0,3).join(', ') + ' +' + (l.length-3) : l.join(', ');
+}
+function ownerPool(d){
+  var people = E.members.slice(); if(_member && _member !== 'You' && people.indexOf(_member) < 0) people.push(_member);
+  var pool = CONFIG.ROLES.slice().concat(people.sort());
+  ownList(d).forEach(function(o){ if(pool.indexOf(o) < 0) pool.push(o); });
+  return pool;
+}
+function taskEditForm(d){
+  var e = parseEv(d.ev), spec = d.ap === 'm', own = ownList(d);
+  var h = '<div class="tform" data-draft="1">';
+  h += '<div class="fl"><label for="f_n">Task</label><input class="fin" id="f_n" data-f="n" maxlength="80" value="' + esc(d.n) + '"></div>';
   h += '<div class="grid">';
-  h += '<div class="fl"><span class="lb">Schedule</span>' + segHtml('f_md', [['l','From last done'],['f','Fixed']], k.md||'l', 'data-f="md"') + '</div>';
+  h += '<div class="fl"><span class="lb">Schedule</span>' + segHtml('f_md', [['l','From last done'],['f','Fixed']], d.md||'l', 'data-f="md"') + '</div>';
   h += '<div class="fl"><label for="f_evn">Repeats every</label><div class="inl"><input class="fin num" id="f_evn" type="number" min="1" max="365" data-f="evn" value="' + e.n + '"><select class="fin" id="f_evu" data-f="evu">' + [['d','days'],['w','weeks'],['m','months']].map(function(o){ return '<option value="' + o[0] + '"' + (o[0]===e.u?' selected':'') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>';
-  h += '<div class="fl"><label for="f_w">Window (workdays)</label><input class="fin num" id="f_w" type="number" min="1" max="60" data-f="w" value="' + (k.w||3) + '"></div>';
-  if(k.md === 'f') h += '<div class="fl"><label for="f_an">First due</label><input class="fin" id="f_an" type="date" data-f="an" value="' + esc(k.an||'') + '"></div>';
-  h += '</div><div class="grid">';
-  h += '<div class="fl"><span class="lb">Applies to</span>' + segHtml('f_ap', [['', S.u.length ? 'Whole fleet' : 'Machine'],['u','Each unit', !S.u.length]], per?'u':'', 'data-f="ap"') + (!S.u.length ? '<span class="hint">Add units below to track per unit.</span>' : '') + '</div>';
-  h += '<div class="fl"><label for="f_ow">Owner</label><select class="fin" id="f_ow" data-f="ow">' + ownerOptions(k.ow) + '</select></div>';
-  h += '<div class="fl"><label for="f_rd">Reading (optional)</label><input class="fin" id="f_rd" data-f="rd" maxlength="16" placeholder="e.g. % Brix, psi" value="' + esc(k.rd||'') + '"></div>';
-  if(!(per && S.u.length)) h += '<div class="fl"><label for="f_ld">Last done</label><input class="fin" id="f_ld" type="date" data-f="ld" value="' + esc(k.ld||'') + '"></div>';
+  h += '<div class="fl"><label for="f_w">Window (workdays)</label><input class="fin num" id="f_w" type="number" min="1" max="60" data-f="w" value="' + (d.w||3) + '"></div>';
+  h += '<div class="fl"><label for="f_tn">Time needed (minutes)</label><input class="fin num" id="f_tn" type="number" min="0" max="999" step="5" data-f="tn" value="' + (d.tn||'') + '" placeholder="e.g. 15"></div>';
+  if(d.md === 'f') h += '<div class="fl"><label for="f_an">First due</label><input class="fin" id="f_an" type="date" data-f="an" value="' + esc(d.an||'') + '"></div>';
   h += '</div>';
-  if(per && S.u.length){
-    h += '<div class="fl"><span class="lb">Last done, per unit</span><div class="ulist">' + S.u.map(function(u){
-      return '<div class="inl"><span>' + esc(u) + '</span><input class="fin" type="date" data-f="lu" data-u="' + esc(u) + '" aria-label="Last done ' + esc(u) + '" value="' + esc((k.lu||{})[u]||'') + '"></div>';
+  // machines
+  h += '<div class="fl"><span class="lb">Applies to</span>' + segHtml('f_ap', [['','Not specified'],['m','Specific machine(s)']], spec ? 'm' : '', 'data-f="ap"') + '</div>';
+  if(spec){
+    var pool = cardMachines(d);
+    h += '<div class="fl"><span class="lb">Machines for this task' + (pool.length > 1 ? ' <button type="button" class="lnk" data-a="mall">Select all</button>' : '') + '</span>';
+    h += '<div class="chips" id="mPool">' + (pool.length ? pool.map(function(u){ return '<button type="button" class="pick" data-a="mtog" data-u="' + esc(u) + '" aria-pressed="' + ((d.m||[]).indexOf(u) >= 0) + '">' + esc(mFull(u)) + '</button>'; }).join('') : '<span class="hint">No machines yet. Add one below.</span>') + '</div>';
+    h += '<div class="inl" style="margin-top:6px; flex-wrap:wrap"><input class="fin" id="mModel" list="fleetModels" maxlength="40" placeholder="Model, e.g. Bambu X1C" style="flex:2 1 180px"><input class="fin" id="mName" maxlength="24" placeholder="Machine, e.g. #2" style="flex:1 1 110px"><button type="button" class="btn" data-a="madd">Add machine</button></div>';
+    h += '<datalist id="fleetModels">' + FLEET_MODELS.map(function(x){ return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>';
+  }
+  // owners
+  h += '<div class="fl"><span class="lb">Owners (none = anyone)</span><div class="chips" id="owPool">' + ownerPool(d).map(function(o){ return '<button type="button" class="pick" data-a="otog" data-o="' + esc(o) + '" aria-pressed="' + (own.indexOf(o) >= 0) + '">' + esc(o) + (CONFIG.ROLES.indexOf(o) >= 0 ? 's' : '') + '</button>'; }).join('') + '</div>';
+  h += '<div class="inl" style="margin-top:6px; max-width:360px"><input class="fin" id="owOther" maxlength="32" placeholder="Other: type a name"><button type="button" class="btn" data-a="oadd">Add owner</button></div></div>';
+  h += '<div class="grid">';
+  h += '<div class="fl"><label for="f_rd">Reading to record (optional)</label><input class="fin" id="f_rd" data-f="rd" maxlength="16" placeholder="e.g. % Brix, psi" value="' + esc(d.rd||'') + '"></div>';
+  if(!(spec && (d.m||[]).length)) h += '<div class="fl"><label for="f_ld">Last done</label><input class="fin" id="f_ld" type="date" data-f="ld" value="' + esc(d.ld||'') + '"></div>';
+  h += '</div>';
+  if(spec && (d.m||[]).length){
+    h += '<div class="fl"><span class="lb">Last done, per machine</span><div class="ulist">' + d.m.map(function(u){
+      return '<div class="inl"><span>' + esc(mFull(u)) + '</span><input class="fin" type="date" data-f="lu" data-u="' + esc(u) + '" aria-label="Last done ' + esc(mFull(u)) + '" value="' + esc((d.lu||{})[u]||'') + '"></div>';
     }).join('') + '</div></div>';
   }
-  h += '<div class="btnrow"><button class="btn" data-a="close">Done</button><span style="flex:1"></span><button class="btn danger" data-a="del" data-k="' + k.i + '">Delete task</button></div>';
+  if(!E.isNew) h += '<div class="btnrow"><span style="flex:1"></span><button type="button" class="btn danger" data-a="del">Delete task</button></div>';
   return h + '</div>';
 }
 function taskLogForm(k){
-  var st = statusOf(k, S.u), per = isPerUnit(k, S.u);
+  var st = statusOf(k), per = isPerM(k);
   var h = '<div class="tform" data-k="' + k.i + '" data-log="1">';
   if(per){
     var pre = st.units.filter(function(u){ return u.st !== 'up'; }).map(function(u){ return u.u; });
-    if(!pre.length) pre = S.u.slice();
-    h += '<div class="fl"><span class="lb">Units</span><div class="chips" id="lgUnits">' + S.u.map(function(u){ return '<button type="button" class="pick" data-u="' + esc(u) + '" aria-pressed="' + (pre.indexOf(u) >= 0) + '">' + esc(u) + '</button>'; }).join('') + '</div></div>';
+    if(!pre.length) pre = k.m.slice();
+    h += '<div class="fl"><span class="lb">Machines</span><div class="chips" id="lgUnits">' + k.m.map(function(u){ return '<button type="button" class="pick" data-u="' + esc(u) + '" aria-pressed="' + (pre.indexOf(u) >= 0) + '">' + esc(mFull(u)) + '</button>'; }).join('') + '</div></div>';
   }
   h += '<div class="grid">';
   h += '<div class="fl"><label for="lgDate">Done on</label><input class="fin" id="lgDate" type="date" max="' + ymd(today()) + '" value="' + ymd(today()) + '"></div>';
@@ -879,27 +963,26 @@ function taskLogForm(k){
   h += '<div class="btnrow"><button class="btn pri" data-a="dolog" data-k="' + k.i + '">Log completion</button><button class="btn ghost" data-a="close">Cancel</button></div>';
   return h + '</div>';
 }
+function taskRowHtml(k, st, editing){
+  var d = editing ? E.draft : k;
+  var h = '<div class="trow" id="row_' + (editing && E.isNew ? 'new' : k.i) + '"><div class="tline"><div>' + (st ? statusPill(st) : '<span class="pill">New</span>') + '</div><div><div class="tname">' + esc(d.n) + ownList(d).map(function(o){ return ' <span class="pill own">' + esc(o) + '</span>'; }).join('') + '</div>';
+  h += '<div class="tsub">' + esc(schedText(d)) + (d.tn ? ' · ' + fmtMin(d.tn) : '') + ' · ' + (isPerM(d) ? 'machines: ' + esc(machinesText(d)) + (st && st.total ? ' (' + st.doneN + '/' + st.total + ' done)' : '') : 'machine not specified');
+  if(st && st.st !== 'up') h += ' · due by ' + fmtS(st.due);
+  h += '</div></div><div class="tbtns">';
+  if(editing) h += '<button class="btn pri" data-a="save">Save</button><button class="btn ghost" data-a="cancel">Cancel</button>';
+  else h += '<button class="btn" data-a="log" data-k="' + k.i + '">Log</button><button class="btn ghost" data-a="edit" data-k="' + k.i + '">Edit</button>';
+  h += '</div></div>';
+  if(editing) h += taskEditForm(E.draft);
+  else if(E.open === k.i && E.mode === 'log') h += taskLogForm(k);
+  return h + '</div>';
+}
 function renderRoutine(){
   var T = today(), h = '';
-  // units
-  h += '<div class="sec"><div class="sec-h"><span class="sec-t">Units</span><span class="aside">For fleet cards: tasks can be tracked per unit</span></div>';
-  h += '<div class="chips">' + S.u.map(function(u){ return '<span class="uchip">' + esc(u) + '<button data-a="rmunit" data-u="' + esc(u) + '" aria-label="Remove ' + esc(u) + '">×</button></span>'; }).join('') + '</div>';
-  h += '<div class="inl" style="margin-top:6px; max-width:340px"><input class="fin" id="newUnit" maxlength="32" placeholder="Add a unit, e.g. Bambu X1C #3"><button class="btn" data-a="addunit">Add</button></div></div>';
-  // tasks
-  var rows = S.k.map(function(k){ return {k:k, st:statusOf(k, S.u, T)}; });
   var c = cardCounts(S, T);
   h += '<div class="sec"><div class="sec-h"><span class="sec-t">Tasks</span><span class="aside">' + S.k.length + ' tasks' + (c.over ? ' · ' + c.over + ' overdue' : '') + (c.due ? ' · ' + c.due + ' due' : '') + '</span></div><div class="tasks">';
-  rows.forEach(function(r){
-    var k = r.k, per = isPerUnit(k, S.u);
-    h += '<div class="trow" id="row_' + k.i + '"><div class="tline"><div>' + statusPill(r.st) + '</div><div><div class="tname">' + esc(k.n) + (k.ow ? ' <span class="pill own">' + esc(k.ow) + '</span>' : '') + '</div>';
-    h += '<div class="tsub">' + esc(schedText(k)) + ' · ' + (per ? 'each unit (' + r.st.doneN + '/' + r.st.total + ' done)' : (S.u.length ? 'whole fleet' : 'machine')) + (k.rd ? ' · reading ' + esc(k.rd) : '');
-    if(r.st.st !== 'up') h += ' · due by ' + fmtS(r.st.due);
-    h += '</div></div><div class="tbtns"><button class="btn" data-a="log" data-k="' + k.i + '">Log</button><button class="btn ghost" data-a="edit" data-k="' + k.i + '">Edit</button></div></div>';
-    if(E.open === k.i) h += E.mode === 'log' ? taskLogForm(k) : taskEditForm(k);
-    h += '</div>';
-  });
-  h += '</div><div class="btnrow" style="margin-top:8px"><button class="btn" data-a="addtask">+ Add task</button><button class="btn ghost" data-a="picker">Add tasks from a template…</button></div></div>';
-  // flags
+  S.k.forEach(function(k){ h += taskRowHtml(k, statusOf(k, T), E.mode === 'edit' && !E.isNew && E.open === k.i); });
+  if(E.mode === 'edit' && E.isNew) h += taskRowHtml(null, null, true);
+  h += '</div><div class="btnrow" style="margin-top:8px"><button class="btn" data-a="addtask"' + (E.mode === 'edit' ? ' disabled' : '') + '>+ Add task</button><button class="btn" data-a="picker"' + (E.mode === 'edit' ? ' disabled' : '') + '>+ Add tasks from a template</button></div></div>';
   if(S.fl.length){
     h += '<div class="sec"><div class="sec-h"><span class="sec-t">Open issues</span></div>';
     S.fl.forEach(function(f){
@@ -907,7 +990,6 @@ function renderRoutine(){
     });
     h += '</div>';
   }
-  // history
   h += '<div class="sec"><div class="sec-h"><span class="sec-t">History</span><span class="aside">Last ' + S.h.length + ' on the card; older entries are archived to card comments</span></div><div class="hist">';
   if(!S.h.length) h += '<div class="hint">Nothing logged yet.</div>';
   S.h.slice().reverse().slice(0, 25).forEach(function(e){
@@ -915,16 +997,14 @@ function renderRoutine(){
     h += '<div class="hrow"><span class="hd">' + fmtS(dateOfEntry(e)) + '</span><span class="hx">' + esc(taskLabel(k, e.u)) + (e.r ? ' · ' + esc(e.r) + (k && k.rd ? ' ' + esc(k.rd) : '') : '') + (e.nt ? ' · <i>' + esc(e.nt) + '</i>' : '') + (e.f ? ' · <b style="color:var(--amber)">issue</b>' : '') + '</span><span class="hb">' + esc(e.by||'') + '</span></div>';
   });
   h += '</div>' + commentStatusHtml() + '</div>';
-  // footer
   h += '<div class="sec btnrow">';
   if(E.saveTpl){
-    h += '<input class="fin" id="tplName" maxlength="48" style="max-width:260px" placeholder="Template name" value="' + esc(E.saveTplName||'') + '"><button class="btn pri" data-a="dosavetpl">Save board template</button><button class="btn ghost" data-a="cancelsavetpl">Cancel</button><span class="hint" id="tplHint"></span>';
+    h += '<input class="fin" id="tplName" maxlength="48" style="max-width:260px" placeholder="Template name" value="' + esc(E.saveTplName||'') + '"><button class="btn pri" data-a="dosavetpl">Save board template</button><button class="btn ghost" data-a="cancelsavetpl">Cancel</button>';
   } else {
     h += '<button class="btn" data-a="savetpl">Save as board template…</button><span style="flex:1"></span>';
     h += E.confirmRm ? '<button class="btn danger" data-a="rmroutine2">Tap again to remove all tasks and history</button>' : '<button class="btn ghost" data-a="rmroutine">Remove routine</button>';
   }
-  h += '</div>';
-  return h;
+  return h + '</div>';
 }
 function commentStatusHtml(){
   var n = S.q.length;
@@ -949,19 +1029,22 @@ function renderPicker(){
   h += '</div><div class="prev">' + pickerPreview() + '</div></div></div>';
   return h;
 }
-function tplTable(units, tasks){
-  var h = '';
-  if(units.length) h += '<div class="chips">' + units.map(function(u){ return '<span class="uchip" style="padding-right:10px">' + esc(u) + '</span>'; }).join('') + '</div>';
-  h += '<div class="tblw"><table><thead><tr><th>Task</th><th>Repeats</th><th>Window</th><th>Applies to</th><th>Owner</th><th>Reading</th></tr></thead><tbody>';
-  tasks.forEach(function(r){
-    var k = Array.isArray(r) ? r : tupleFromTask(r);
-    h += '<tr><td>' + esc(k[0]) + '</td><td class="nw">' + evText(k[1]) + (k[6] ? ' (fixed)' : '') + '</td><td class="nw">' + k[2] + ' workdays</td><td class="nw">' + (k[3]==='u' ? 'Each unit' : (units.length ? 'Whole fleet' : 'Machine')) + '</td><td class="nw">' + esc(k[5]||'Anyone') + '</td><td class="nw">' + esc(k[4]||'') + '</td></tr>';
+/* template preview: check-box per task; tasks already on the card start unchecked */
+function tplTable(tp){
+  var onCard = {}; S.k.forEach(function(k){ onCard[k.n.toLowerCase()] = 1; });
+  if(!E.sel){ E.sel = {}; (tp.k||[]).forEach(function(r, i){ var n = Array.isArray(r) ? r[0] : r.n; E.sel[i] = !onCard[String(n).toLowerCase()]; }); }
+  var all = (tp.k||[]).length && (tp.k||[]).every(function(r, i){ return E.sel[i]; });
+  var h = '<div class="tblw"><table><thead><tr><th style="width:28px"><input type="checkbox" id="selAll" aria-label="Select all"' + (all ? ' checked' : '') + '></th><th>Task</th><th>Repeats</th><th>Window (workdays)</th><th>Time needed</th><th>Applies to</th><th>Owner</th></tr></thead><tbody>';
+  (tp.k||[]).forEach(function(r, i){
+    var k = Array.isArray(r) ? r : tupleFromTask(r), ms = tupleMachines(k, tp.u), ow = Array.isArray(k[5]) ? k[5] : (k[5] ? [k[5]] : []);
+    var n = String(k[0]);
+    h += '<tr><td><input type="checkbox" class="selRow" data-i="' + i + '" aria-label="Include ' + esc(n) + '"' + (E.sel[i] ? ' checked' : '') + '></td><td>' + esc(n) + (onCard[n.toLowerCase()] ? ' <span class="hint">(already on card)</span>' : '') + '</td><td>' + evText(k[1]) + (k[6] ? ' (fixed)' : '') + '</td><td>' + k[2] + '</td><td class="nw">' + (fmtMin(k[7]) || '—') + '</td><td>' + (ms.length ? '<span title="' + esc(ms.map(mFull).join(', ')) + '">Specific (' + ms.length + ')</span>' : 'Not specified') + '</td><td>' + esc(ow.join(', ') || 'Anyone') + '</td></tr>';
   });
   return h + '</tbody></table></div>';
 }
 function pickerPreview(){
   if(E.pick === 'blank'){
-    return '<h3>Start from scratch</h3><div class="hint">An empty routine. Add tasks one at a time: name, schedule, window, owner, optional reading.</div><div class="btnrow"><button class="btn pri" data-a="startblank">Start routine</button></div>';
+    return '<h3>Start from scratch</h3><div class="hint">An empty routine. Add tasks one at a time: name, schedule, window, time needed, machines, owners.</div><div class="btnrow"><button class="btn pri" data-a="startblank">Start routine</button></div>';
   }
   if(E.pick === 'copy'){
     var h = '<h3>Copy from another card</h3>';
@@ -973,12 +1056,19 @@ function pickerPreview(){
     var me = _t && _t.getContext ? _t.getContext().card : '';
     var cs = E.copyCards.filter(function(c){ return c.id !== me && hasRoutine(c.mnt); });
     if(!cs.length) return h + '<div class="hint">No other cards on this board have a routine yet.</div>';
-    return h + '<div class="hint">Copies the units and task definitions (not history or completion dates).</div><div class="tpls">' + cs.map(function(c){ return '<button class="tpl" data-a="copyfrom" data-c="' + esc(c.id) + '"><span>' + esc(c.name) + '</span><small>' + c.mnt.k.length + ' tasks</small></button>'; }).join('') + '</div>';
+    if(E.copySrc){
+      var src = cs.filter(function(c){ return c.id === E.copySrc; })[0];
+      if(src){
+        var tp = {k:norm(src.mnt).k};
+        return h + '<div class="hint">From <b>' + esc(src.name) + '</b>. Copies task definitions and machines, not history or completion dates. <button class="lnk" data-a="copyback">Pick another card</button></div>' + tplTable(tp) + '<div class="btnrow"><button class="btn pri" data-a="applycopy">Add selected tasks</button></div>';
+      }
+    }
+    return h + '<div class="hint">Choose a card to copy tasks from.</div><div class="tpls">' + cs.map(function(c){ return '<button class="tpl" data-a="copyfrom" data-c="' + esc(c.id) + '"><span>' + esc(c.name) + '</span><small>' + c.mnt.k.length + ' tasks</small></button>'; }).join('') + '</div>';
   }
   var t = tplById(E.pick); if(!t) return '';
-  var h2 = '<h3>' + esc(t.n) + '</h3><div class="hint">' + (t.board ? 'Board template' : t.edited ? 'Built-in, edited for this board' : 'Built-in starting point; intervals are defaults to adjust') + '. Everything stays editable after it lands on the card.</div>';
-  h2 += tplTable(t.u||[], t.k||[]);
-  h2 += '<div class="btnrow"><button class="btn pri" data-a="apply" data-t="' + esc(t.id) + '">' + (hasRoutine(S) ? 'Add these tasks' : 'Add to card') + '</button>';
+  var h2 = '<h3>' + esc(t.n) + '</h3><div class="hint">' + (t.board ? 'Board template' : t.edited ? 'Built-in, edited for this board' : 'Built-in starting point; intervals and times are defaults to adjust') + '. Check the tasks you want; everything stays editable after it lands on the card.</div>';
+  h2 += tplTable(t);
+  h2 += '<div class="btnrow"><button class="btn pri" data-a="apply" data-t="' + esc(t.id) + '">Add selected tasks</button><span class="hint" id="selCount"></span>';
   if(t.board) h2 += '<span style="flex:1"></span><button class="btn ghost" data-a="deltpl" data-t="' + esc(t.id) + '">Delete template</button>';
   if(t.edited) h2 += '<span style="flex:1"></span><button class="btn ghost" data-a="reverttpl" data-t="' + esc(t.id) + '">Revert to built-in</button>';
   return h2 + '</div>';
@@ -992,74 +1082,113 @@ function renderEditor(){
   body.innerHTML = (!hasRoutine(S) && !E.started) || E.picker ? renderPicker() : renderRoutine();
   updateCap();
 }
-function setTaskField(k, f, el){
+function setDraftField(d, f, el){
   var v = el.value;
-  if(f === 'n') k.n = v.trim() || 'Task';
-  else if(f === 'evn' || f === 'evu'){ var e = parseEv(k.ev), n = f==='evn' ? Math.max(1, Math.min(365, parseInt(v,10)||1)) : e.n, u = f==='evu' ? v : e.u; k.ev = n + u; }
-  else if(f === 'w') k.w = Math.max(1, Math.min(60, parseInt(v,10)||1));
-  else if(f === 'an'){ if(v) k.an = v; }
-  else if(f === 'ow'){ if(v) k.ow = v; else delete k.ow; }
-  else if(f === 'rd'){ v = v.trim(); if(v) k.rd = v; else delete k.rd; }
-  else if(f === 'ld'){ if(v) k.ld = v; else delete k.ld; }
-  else if(f === 'lu'){ var u2 = el.getAttribute('data-u'); k.lu = k.lu || {}; if(v) k.lu[u2] = v; else delete k.lu[u2]; }
+  if(f === 'n') d.n = v.trim() || 'Task';
+  else if(f === 'evn' || f === 'evu'){ var e = parseEv(d.ev), n = f==='evn' ? Math.max(1, Math.min(365, parseInt(v,10)||1)) : e.n, u = f==='evu' ? v : e.u; d.ev = n + u; }
+  else if(f === 'w') d.w = Math.max(1, Math.min(60, parseInt(v,10)||1));
+  else if(f === 'tn'){ var t = Math.max(0, Math.min(999, parseInt(v,10)||0)); if(t) d.tn = t; else delete d.tn; }
+  else if(f === 'an'){ if(v) d.an = v; }
+  else if(f === 'rd'){ v = v.trim(); if(v) d.rd = v; else delete d.rd; }
+  else if(f === 'ld'){ if(v) d.ld = v; else delete d.ld; }
+  else if(f === 'lu'){ var u2 = el.getAttribute('data-u'); d.lu = d.lu || {}; if(v) d.lu[u2] = v; else delete d.lu[u2]; }
 }
 function onEditorInput(e){
-  var el = e.target, f = el.getAttribute('data-f'); if(!f) return;
-  var form = el.closest('.tform'); if(!form) return;
-  var k = taskById(form.getAttribute('data-k')); if(!k) return;
-  if(mutate(function(){ setTaskField(k, f, el); })){ saveSoon(); updateCap(); if(e.type === 'change' && el.tagName === 'SELECT') renderEditorKeepFocus(el.id); }
+  var el = e.target;
+  if(el.id === 'selAll'){ [].forEach.call(document.querySelectorAll('.selRow'), function(c){ c.checked = el.checked; E.sel[c.getAttribute('data-i')] = el.checked; }); return; }
+  if(el.classList && el.classList.contains('selRow')){ E.sel[el.getAttribute('data-i')] = el.checked; var sa = $('selAll'); if(sa) sa.checked = [].every.call(document.querySelectorAll('.selRow'), function(c){ return c.checked; }); return; }
+  var f = el.getAttribute('data-f'); if(!f || !E.draft || !el.closest('.tform[data-draft]')) return;
+  setDraftField(E.draft, f, el);
 }
-function renderEditorKeepFocus(id){ renderEditor(); if(id){ var n = $(id); if(n){ try{ n.focus(); }catch(e){} } } }
+function startEdit(k){ E.open = k ? k.i : 'new'; E.mode = 'edit'; E.isNew = !k; E.draft = k ? clone(k) : {i:newId(), n:'New task', ev:'1w', w:3, md:'l', c:ymd(today())}; }
+function endEdit(){ E.open = null; E.mode = ''; E.draft = null; E.isNew = false; }
+function readPending(){ // pick up text typed but not yet blurred
+  [].forEach.call(document.querySelectorAll('.tform[data-draft] [data-f]'), function(el){ if(el.tagName !== 'BUTTON') setDraftField(E.draft, el.getAttribute('data-f'), el); });
+}
+function saveDraft(){
+  readPending();
+  var d = E.draft;
+  if(d.ap === 'm' && !(d.m||[]).length){ warn('Add at least one machine, or set Applies to: Not specified.'); return false; }
+  if(d.ap !== 'm'){ delete d.ap; delete d.m; delete d.lu; }
+  else if(d.lu){ Object.keys(d.lu).forEach(function(u){ if(d.m.indexOf(u) < 0) delete d.lu[u]; }); }
+  if(!ownList(d).length) delete d.ow;
+  var ok = mutate(function(){
+    if(E.isNew) S.k.push(d);
+    else S.k = S.k.map(function(x){ return x.i === d.i ? d : x; });
+  });
+  if(ok){ endEdit(); saveSoon(); }
+  return ok;
+}
+function cancelAll(){
+  if(_openSnap === null) return;
+  endEdit();
+  S = JSON.parse(_openSnap);
+  E.picker = false; E.sel = null; E.started = hasRoutine(S); E.saveTpl = false; E.confirmRm = false;
+  var p = saveNow();
+  var close = function(){ try{ if(_t && _t.closeModal) _t.closeModal(); }catch(e){} };
+  if(_sim){ renderEditor(); warn('Changes made since this view was opened were undone.'); return; }
+  if(p && p.then) p.then(close, close); else setTimeout(close, 300);
+}
 function onEditorClick(e){
+  if(e.target.closest('#cancelAll')){ cancelAll(); return; }
   var site = e.target.closest('#siteSeg button');
-  if(site){ if(mutate(function(){ S.s = site.getAttribute('data-v'); })){ saveSoon(); renderEditor(); } return; }
-  var segb = e.target.closest('.tform .seg button');
-  if(segb){
-    var form = segb.closest('.tform'), k0 = taskById(form.getAttribute('data-k')), f0 = segb.getAttribute('data-f'), v0 = segb.getAttribute('data-v');
-    if(k0 && mutate(function(){
-      if(f0 === 'md'){ k0.md = v0; if(v0 === 'f' && !k0.an) k0.an = ymd(today()); }
-      if(f0 === 'ap'){ if(v0 === 'u') k0.ap = 'u'; else delete k0.ap; }
-    })){ saveSoon(); renderEditor(); }
-    return;
+  if(site){ var sv = site.getAttribute('data-v'); if(mutate(function(){ S.s = S.s === sv ? '' : sv; })){ saveSoon(); renderEditor(); } return; }
+  var segb = e.target.closest('.tform[data-draft] .seg button');
+  if(segb && E.draft){
+    readPending();
+    var f0 = segb.getAttribute('data-f'), v0 = segb.getAttribute('data-v');
+    if(f0 === 'md'){ E.draft.md = v0; if(v0 === 'f' && !E.draft.an) E.draft.an = ymd(today()); }
+    if(f0 === 'ap'){ if(v0 === 'm'){ E.draft.ap = 'm'; E.draft.m = E.draft.m || []; } else delete E.draft.ap; }
+    renderEditor(); return;
   }
   var pk = e.target.closest('#lgUnits .pick');
   if(pk){ pk.setAttribute('aria-pressed', pk.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); return; }
   var b = e.target.closest('[data-a]'); if(!b) return;
-  var a = b.getAttribute('data-a'), k = taskById(b.getAttribute('data-k')), changed = false, ok = true;
+  var a = b.getAttribute('data-a'), k = taskById(b.getAttribute('data-k')), changed = false, ok = true, d = E.draft;
   switch(a){
-    case 'edit': E.open = (E.open === k.i && E.mode === 'edit') ? null : k.i; E.mode = 'edit'; break;
-    case 'log':  E.open = (E.open === k.i && E.mode === 'log') ? null : k.i; E.mode = 'log'; break;
-    case 'close': E.open = null; break;
-    case 'del': ok = mutate(function(){ S.k = S.k.filter(function(x){ return x.i !== k.i; }); S.fl = S.fl.filter(function(f){ return f.k !== k.i; }); }); changed = true; E.open = null; break;
+    case 'edit': if(E.mode === 'edit'){ warn('Save or cancel the task you are editing first.'); return; } startEdit(k); break;
+    case 'log':  if(E.mode === 'edit'){ warn('Save or cancel the task you are editing first.'); return; } E.open = (E.open === k.i && E.mode === 'log') ? null : k.i; E.mode = E.open ? 'log' : ''; break;
+    case 'close': endEdit(); break;
+    case 'save': if(!saveDraft()) return; changed = true; break;
+    case 'cancel': endEdit(); break;
+    case 'del': ok = mutate(function(){ S.k = S.k.filter(function(x){ return x.i !== d.i; }); S.fl = S.fl.filter(function(f){ return f.k !== d.i; }); }); if(ok) endEdit(); changed = true; break;
+    case 'mtog': readPending(); var mu = b.getAttribute('data-u'); d.m = d.m || []; d.m = d.m.indexOf(mu) >= 0 ? d.m.filter(function(x){ return x !== mu; }) : d.m.concat(mu); break;
+    case 'mall': readPending(); d.m = cardMachines(d); break;
+    case 'madd':
+      readPending();
+      var mo = ($('mModel').value||'').replace(/\|/g,'/').trim(), mn = ($('mName').value||'').replace(/\|/g,'/').trim();
+      if(!mo){ warn('Enter the machine model.'); return; }
+      var key = mKey(mo, mn); d.m = d.m || []; if(d.m.indexOf(key) < 0) d.m.push(key);
+      break;
+    case 'otog': readPending(); var o = b.getAttribute('data-o'), ol = ownList(d); d.ow = ol.indexOf(o) >= 0 ? ol.filter(function(x){ return x !== o; }) : ol.concat(o); break;
+    case 'oadd':
+      readPending();
+      var on = ($('owOther').value||'').trim(); if(!on){ warn('Type the owner\'s name first.'); return; }
+      if(ownList(d).indexOf(on) < 0) d.ow = ownList(d).concat(on);
+      break;
     case 'dolog':
       var units = null;
-      if(isPerUnit(k, S.u)){ units = [].slice.call(document.querySelectorAll('#lgUnits .pick[aria-pressed="true"]')).map(function(x){ return x.getAttribute('data-u'); }); if(!units.length){ warn('Pick at least one unit.'); return; } }
+      if(isPerM(k)){ units = [].slice.call(document.querySelectorAll('#lgUnits .pick[aria-pressed="true"]')).map(function(x){ return x.getAttribute('data-u'); }); if(!units.length){ warn('Pick at least one machine.'); return; } }
       var ex = { on: ($('lgDate')||{}).value || ymd(today()), nt: (($('lgNote')||{}).value||'').trim(), r: (($('lgRead')||{}).value||'').trim(), f: ($('lgFlag')||{}).checked };
       if(ex.on > ymd(today())) ex.on = ymd(today());
-      ok = mutate(function(){ logDone(k, units, ex); }); changed = true; if(ok) E.open = null; break;
-    case 'addtask':
-      ok = mutate(function(){ var nk = {i:newId(), n:'New task', ev:'1w', w:3, md:'l', c:ymd(today())}; S.k.push(nk); E.open = nk.i; E.mode = 'edit'; }); changed = true; break;
-    case 'addunit':
-      var nu = ($('newUnit').value||'').trim();
-      if(nu && S.u.indexOf(nu) < 0){ ok = mutate(function(){ S.u.push(nu); }); changed = true; }
-      break;
-    case 'rmunit':
-      var ru = b.getAttribute('data-u');
-      ok = mutate(function(){ S.u = S.u.filter(function(u){ return u !== ru; }); S.k.forEach(function(x){ if(x.lu) delete x.lu[ru]; }); }); changed = true; break;
+      ok = mutate(function(){ logDone(k, units, ex); }); changed = true; if(ok) endEdit(); break;
+    case 'addtask': if(E.mode === 'edit') return; startEdit(null); break;
     case 'clearflag': ok = mutate(function(){ clearFlag(b.getAttribute('data-f')); }); changed = true; break;
-    case 'picker': E.picker = true; break;
+    case 'picker': if(E.mode === 'edit') return; endEdit(); E.picker = true; E.sel = null; break;
     case 'closepicker': E.picker = false; break;
-    case 'pick': E.pick = b.getAttribute('data-t'); break;
+    case 'pick': E.pick = b.getAttribute('data-t'); E.sel = null; E.copySrc = null; break;
     case 'startblank': E.started = true; E.picker = false; break;
-    case 'apply':
-      var tp = tplById(b.getAttribute('data-t'));
-      ok = mutate(function(){ applyTemplate(tp); }); changed = true; if(ok){ E.picker = false; E.started = true; } break;
-    case 'copyfrom':
-      var src = (E.copyCards||[]).filter(function(c){ return c.id === b.getAttribute('data-c'); })[0];
-      if(src){ ok = mutate(function(){ applyTemplate({u:src.mnt.u||[], k:src.mnt.k}); if(!S.s && src.mnt.s) S.s = src.mnt.s; }); changed = true; if(ok){ E.picker = false; E.started = true; } }
+    case 'apply': case 'applycopy':
+      var tp = a === 'apply' ? tplById(b.getAttribute('data-t')) : {k:norm(((E.copyCards||[]).filter(function(c){ return c.id === E.copySrc; })[0]||{}).mnt).k};
+      var nSel = Object.keys(E.sel||{}).filter(function(i){ return E.sel[i]; }).length;
+      if(!nSel){ warn('Check at least one task to add.'); return; }
+      ok = mutate(function(){ applyTemplate(tp, E.sel); }); changed = true;
+      if(ok){ E.picker = false; E.started = true; E.sel = null; E.copySrc = null; warn(''); }
       break;
-    case 'deltpl': delete BOARD_T[b.getAttribute('data-t')]; saveBoardT(); E.pick = null; break;
-    case 'reverttpl': delete BOARD_T[b.getAttribute('data-t')]; saveBoardT(); break;
+    case 'copyfrom': E.copySrc = b.getAttribute('data-c'); E.sel = null; break;
+    case 'copyback': E.copySrc = null; E.sel = null; break;
+    case 'deltpl': delete BOARD_T[b.getAttribute('data-t')]; saveBoardT(); E.pick = null; E.sel = null; break;
+    case 'reverttpl': delete BOARD_T[b.getAttribute('data-t')]; saveBoardT(); E.sel = null; break;
     case 'savetpl': E.saveTpl = true; E.saveTplName = ''; break;
     case 'cancelsavetpl': E.saveTpl = false; break;
     case 'dosavetpl':
@@ -1068,12 +1197,12 @@ function onEditorClick(e){
       tplList().forEach(function(t){ if(t.n.toLowerCase() === lower) id = t.id; });
       if(!id) id = 'c' + newId();
       var prev = BOARD_T[id];
-      BOARD_T[id] = {n:nm, u:S.u.slice(), k:S.k.map(tupleFromTask)};
+      BOARD_T[id] = {n:nm, k:S.k.map(tupleFromTask)};
       if(!saveBoardT()){ if(prev) BOARD_T[id] = prev; else delete BOARD_T[id]; warn('Board template storage is full (Trello allows about 4 KB per board). Delete a board template first.'); return; }
       E.saveTpl = false; warn(''); saveChip('Template saved'); setTimeout(function(){ saveChip(''); }, 1800);
       break;
     case 'rmroutine': E.confirmRm = true; break;
-    case 'rmroutine2': ok = mutate(function(){ S.k = []; S.u = []; S.h = []; S.fl = []; }); changed = true; E.confirmRm = false; E.started = false; break;
+    case 'rmroutine2': ok = mutate(function(){ S.k = []; S.h = []; S.fl = []; }); changed = true; E.confirmRm = false; E.started = false; endEdit(); break;
     case 'authorize': restAuthorize().then(function(){ E.auth = true; E.copyCards = null; renderEditor(); }, function(){}); return;
     default: return;
   }
@@ -1081,18 +1210,24 @@ function onEditorClick(e){
   if(changed && ok) saveSoon(a === 'dolog' ? 200 : null);
   renderEditor();
   if((a === 'edit' || a === 'log' || a === 'addtask') && E.open){ var r = $('row_' + E.open); if(r && r.scrollIntoView) r.scrollIntoView({block:'nearest'}); }
+  if(a === 'madd'){ var mm = $('mModel'); if(mm) try{ mm.focus(); }catch(_){} }
 }
 function initFullApp(){
   _ready = true;
   _warnFn = warn;
+  _openSnap = JSON.stringify(S);
   $('titleIcon').innerHTML = IC.wrench;
   $('verInline').textContent = 'v' + VERSION;
   $('app').addEventListener('click', onEditorClick);
   $('app').addEventListener('input', onEditorInput);
   $('app').addEventListener('change', onEditorInput);
-  $('app').addEventListener('keydown', function(e){ if(e.key === 'Enter' && e.target.id === 'newUnit'){ e.preventDefault(); var b = document.querySelector('[data-a="addunit"]'); if(b) b.click(); } });
+  $('app').addEventListener('keydown', function(e){
+    if(e.key !== 'Enter') return;
+    var map = {mModel:'madd', mName:'madd', owOther:'oadd'}, act = map[e.target.id];
+    if(act){ e.preventDefault(); var b = document.querySelector('[data-a="' + act + '"]'); if(b) b.click(); }
+  });
   var tk = getParam('task'), act = getParam('do');
-  if(tk && taskById(tk)){ E.open = tk; E.mode = act === 'log' ? 'log' : 'edit'; }
+  if(tk && taskById(tk)){ if(act === 'log'){ E.open = tk; E.mode = 'log'; } else startEdit(taskById(tk)); }
   if(hasRoutine(S)) E.started = true;
   renderEditor();
   if(E.open){ setTimeout(function(){ var r = $('row_' + E.open); if(r && r.scrollIntoView) r.scrollIntoView({block:'center'}); var n = $('lgNote'); if(n) try{ n.focus({preventScroll:true}); }catch(e){} }, 60); }
@@ -1114,22 +1249,22 @@ function initEditor(){
 
 /* ===================== dashboard ===================== */
 var D = {cards:null, err:'', site:'all', owner:'all', auth:null};
+function ownMatch(k){ if(D.owner === 'all') return true; var o = ownList(k); return D.owner === '' ? !o.length : o.indexOf(D.owner) >= 0; }
 function dashRows(){
   var T = today(), rows = [];
   (D.cards||[]).forEach(function(c){
-    var m = c.mnt; if(!hasRoutine(m)) return;
+    var m = c.mnt ? norm(c.mnt) : null; if(!hasRoutine(m)) return;
     var site = m.s || '';
-    if(D.site !== 'all' && !(site === D.site || site === 'both')) return;
-    (m.fl||[]).forEach(function(f){
+    if(D.site !== 'all' && site !== D.site) return;
+    m.fl.forEach(function(f){
       var k = null; m.k.forEach(function(x){ if(x.i === f.k) k = x; });
-      if(D.owner !== 'all' && (k && k.ow || '') !== D.owner) return;
-      rows.push({rank:3, c:c, site:site, st:'flag', name:taskLabel(k, f.u), ow:k && k.ow, when:new Date(f.d*1000), note:(f.by ? 'by ' + f.by : '') + (f.nt ? (f.by?': ':'') + f.nt : '')});
+      if(!ownMatch(k)) return;
+      rows.push({rank:3, c:c, site:site, st:'flag', name:taskLabel(k, f.u), ow:ownText(k), when:new Date(f.d*1000), note:(f.by ? 'by ' + f.by : '') + (f.nt ? (f.by?': ':'') + f.nt : '')});
     });
     m.k.forEach(function(k){
-      var st = statusOf(k, m.u||[], T); if(st.st === 'up') return;
-      if(D.owner !== 'all' && (k.ow||'') !== D.owner) return;
-      var per = isPerUnit(k, m.u);
-      rows.push({rank:stRank(st.st), c:c, site:site, st:st.st, name:k.n + (per ? ' (' + st.doneN + '/' + st.total + ' units done)' : ''), ow:k.ow, when:st.due});
+      var st = statusOf(k, T); if(st.st === 'up') return;
+      if(!ownMatch(k)) return;
+      rows.push({rank:stRank(st.st), c:c, site:site, st:st.st, name:k.n + (isPerM(k) ? ' (' + st.doneN + '/' + st.total + ' machines done)' : ''), ow:ownText(k), tn:k.tn, when:st.due});
     });
   });
   rows.sort(function(a,b){ return b.rank - a.rank || a.when - b.when; });
@@ -1144,18 +1279,18 @@ function renderDash(){
     return;
   }
   var owners = {};
-  D.cards.forEach(function(c){ if(c.mnt) (c.mnt.k||[]).forEach(function(k){ if(k.ow) owners[k.ow] = 1; }); });
+  D.cards.forEach(function(c){ if(c.mnt) norm(c.mnt).k.forEach(function(k){ ownList(k).forEach(function(o){ owners[o] = 1; }); }); });
   CONFIG.ROLES.forEach(function(r){ owners[r] = 1; });
   var rows = dashRows();
   var no = rows.filter(function(r){ return r.st === 'over'; }).length, nd = rows.filter(function(r){ return r.st === 'due'; }).length, nf = rows.filter(function(r){ return r.st === 'flag'; }).length;
   var h = '<div class="dfilters"><span class="dsum">' + no + ' overdue · ' + nd + ' due · ' + nf + ' open issue' + (nf===1?'':'s') + '</span><span style="flex:1"></span>';
   h += '<div class="seg" id="dSite">' + [['all','All sites'],['davis','Davis'],['as','Aggie Square']].map(function(s){ return '<button data-v="' + s[0] + '" aria-pressed="' + (D.site===s[0]) + '">' + s[1] + '</button>'; }).join('') + '</div>';
   h += '<select class="fin" id="dOwner" aria-label="Owner"><option value="all">All owners</option><option value=""' + (D.owner===''?' selected':'') + '>Anyone (unassigned)</option>' + Object.keys(owners).sort().map(function(o){ return '<option value="' + esc(o) + '"' + (D.owner===o?' selected':'') + '>' + esc(o) + '</option>'; }).join('') + '</select></div>';
-  h += '<div class="tblw"><table><thead><tr><th>Status</th><th>Task</th><th>Card</th><th>Site</th><th>Owner</th><th>Due by</th></tr></thead><tbody>';
-  if(!rows.length) h += '<tr><td colspan="6" class="hint">Nothing open.</td></tr>';
+  h += '<div class="tblw"><table><thead><tr><th>Status</th><th>Task</th><th>Card</th><th>Site</th><th>Owner</th><th>Time</th><th>Due by</th></tr></thead><tbody>';
+  if(!rows.length) h += '<tr><td colspan="7" class="hint">Nothing open.</td></tr>';
   rows.forEach(function(r){
     var pill = r.st === 'flag' ? '<span class="pill over">Issue</span>' : r.st === 'over' ? '<span class="pill over">Overdue</span>' : '<span class="pill due">Due</span>';
-    h += '<tr><td>' + pill + '</td><td>' + esc(r.name) + (r.note ? '<div class="hint">' + esc(r.note) + '</div>' : '') + '</td><td><button class="lnk" data-card="' + esc(r.c.id) + '">' + esc(r.c.name) + '</button></td><td class="nw">' + esc(siteName(r.site)) + '</td><td class="nw">' + esc(r.ow||'Anyone') + '</td><td class="nw">' + (r.st === 'flag' ? 'flagged ' + fmtS(r.when) : fmtS(r.when)) + '</td></tr>';
+    h += '<tr><td>' + pill + '</td><td>' + esc(r.name) + (r.note ? '<div class="hint">' + esc(r.note) + '</div>' : '') + '</td><td><button class="lnk" data-card="' + esc(r.c.id) + '">' + esc(r.c.name) + '</button></td><td class="nw">' + esc(siteName(r.site)) + '</td><td>' + esc(r.ow) + '</td><td class="nw">' + esc(fmtMin(r.tn)) + '</td><td class="nw">' + (r.st === 'flag' ? 'flagged ' + fmtS(r.when) : fmtS(r.when)) + '</td></tr>';
   });
   body.innerHTML = h + '</tbody></table></div>';
 }
