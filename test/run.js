@@ -41,9 +41,10 @@ const STUB = `
     showCard: function(id){ top.__shown = id; },
     getContext: function(){ return {theme:'dark', card:'card1', board:'board1'}; },
     signUrl: function(u){ return u + '#signed'; },
-    getRestApi: function(){ return { isAuthorized: function(){ return Promise.resolve(!!top.__authorized); }, getToken: function(){ return Promise.resolve(top.__authorized ? 'tok' : null); }, authorize: function(){ top.__authorized = true; return Promise.resolve('tok'); } }; }
+    __opts: null,
+    getRestApi: function(){ if(!(t.__opts && t.__opts.appKey)) throw new Error('appKey required'); return { isAuthorized: function(){ return Promise.resolve(!!top.__authorized); }, getToken: function(){ return Promise.resolve(top.__authorized ? 'tok' : null); }, authorize: function(){ top.__authorized = true; return Promise.resolve('tok'); } }; }
   };
-  window.TrelloPowerUp = { iframe: function(){ return t; }, initialize: function(caps, opts){ top.__caps = caps; top.__capT = t; top.__initOpts = opts; } };
+  window.TrelloPowerUp = { iframe: function(o){ top.__iframeOpts = top.__iframeOpts || []; top.__iframeOpts.push(o); t.__opts = o; return t; }, initialize: function(caps, opts){ t.__opts = opts; top.__caps = caps; top.__capT = t; top.__initOpts = opts; } };
 })();`;
 
 const server = http.createServer((req, res) => {
@@ -246,9 +247,9 @@ const server = http.createServer((req, res) => {
   ok(await page.isVisible('text=Board templates') && await page.isVisible('.tpl >> text=Our SLA routine'), 'board template appears in the picker');
   await page.click('[data-a="closepicker"]');
   await page.click('[data-a="savetpl"]');
-  await page.fill('#tplName', 'FDM printer fleet'); await page.click('[data-a="dosavetpl"]');
+  await page.fill('#tplName', 'Generic FDM printer'); await page.click('[data-a="dosavetpl"]');
   const bt2 = await page.evaluate(() => ({fdm: BOARD_T.fdm && BOARD_T.fdm.n, edited: tplById('fdm').edited}));
-  ok(bt2.fdm === 'FDM printer fleet' && bt2.edited, 'saving under a built-in name edits that built-in for the board');
+  ok(bt2.fdm === 'Generic FDM printer' && bt2.edited, 'saving under a built-in name edits that built-in for the board');
   await page.click('#cancelAll');
   ok((await page.evaluate(() => S.k.length)) === 0 && await page.isVisible('text=Add a maintenance routine'), 'Cancel changes restores the card as it was when opened');
   await page.click('.tpl[data-t="chores"]'); await page.click('[data-a="apply"]');
@@ -275,6 +276,7 @@ const server = http.createServer((req, res) => {
   };
   let fr = await mount(faceUrl(MNT));
   ok(!(await fr.isVisible('#app')), 'face never shows editor markup');
+  ok(await hp.evaluate(() => (window.__iframeOpts || []).some(o => o && o.appKey && o.appName)), 'frames pass the API key + app name to Trello (needed for Authorize)');
   ok((await hp.evaluate(() => window.__sized)) > 150, 'face asks Trello to size it to its content');
   const fth = await fr.evaluate(() => ({mode: document.documentElement.getAttribute('data-color-mode'), cs: getComputedStyle(document.documentElement).colorScheme, bg: getComputedStyle(document.documentElement).backgroundColor, bbg: getComputedStyle(document.body).backgroundColor}));
   ok(fth.mode === 'dark' && fth.cs === 'dark' && fth.bg === 'rgba(0, 0, 0, 0)' && fth.bbg === 'rgba(0, 0, 0, 0)', 'face: dark theme, dark color-scheme, transparent background', fth);
@@ -329,6 +331,7 @@ const server = http.createServer((req, res) => {
   ok(cb.h > 150 && cb.h <= 720, 'face height estimate: ' + cb.h);
   ok(JSON.stringify(cb.badges) === '["1 overdue","1 due"]', 'connector badges', cb.badges);
   ok(cb.bb === 'TF-Maintain', 'board button');
+  ok(await hp.evaluate(() => (window.__initOpts || {}).appKey === 'c89327f7819118b25317794fb816c9fe'), 'connector passes the API key to Trello');
   await hp.evaluate(() => { window.__store.card = {}; });
   const empty = await hp.evaluate(async () => { var t = window.__capT; var a = await window.__caps['card-back-section'](t); var bd = await window.__caps['card-badges'](t); return {h:a.content.height, n:bd.length}; });
   ok(empty.n === 0 && empty.h <= 50, 'card without a routine: no badge, compact face');
@@ -345,6 +348,14 @@ const server = http.createServer((req, res) => {
   });
   ok(fl.h === 200 && fl.mntq && fl.mntq.h === 200, 'flush posts only unposted comments and records the high-water mark', fl);
   ok(posted.length === 1 && posted[0].method === 'POST' && /cards\/card1\/actions\/comments/.test(posted[0].url) && /text=second/.test(posted[0].url), 'comment POSTed to the card', posted);
+
+  // expanded view inside Trello: Authorize works
+  await hp.evaluate(() => { window.__authorized = false; window.__store.card = {mnt:{v:1, s:'davis', k:[{i:'a', n:'Sweep', ev:'1w', w:3}], h:[], fl:[], q:[{i:1, x:'waiting'}]}}; });
+  fr = await mount(BASE + '/' + FILE + '?view=editor');
+  await hp.waitForTimeout(400);
+  ok(await fr.isVisible('[data-a="authorize"]'), 'expanded view offers Authorize when not yet authorized');
+  await fr.click('[data-a="authorize"]'); await hp.waitForTimeout(400);
+  ok(await hp.evaluate(() => window.__authorized === true) && !(await fr.isVisible('[data-a="authorize"]')), 'Authorize in the expanded view grants access');
 
   /* ===== 6. dashboard (standalone demo data) ===== */
   console.log('\nDashboard');

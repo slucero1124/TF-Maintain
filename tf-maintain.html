@@ -253,7 +253,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.5';
+var VERSION = '0.6';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -555,14 +555,14 @@ var FLEET_MODELS = ['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','
   'Kent KTM-3VKF','Acer E-Mill','Jet GBH-1340A','Shopbot 4x4','Shaper Origin','Wazer Pro','Langmuir Titan 25T','Formech 450 DT','Silhouette Cameo 4 Pro',
   'Morgan Press GT-100T','LMS PIM-MODEL-150A','eufyMake E1 UV Printer'];
 var BUILTIN = [
- {id:'fdm', g:'3D printing', n:'FDM printer fleet', u:['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','OrangeStorm Giga'], k:[
+ {id:'fdm', g:'3D printing', n:'Generic FDM printer', u:['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','OrangeStorm Giga'], k:[
    T_('Clean build plates (IPA)','1w',3,5,{u:1}), T_('Wipe enclosures, empty purge bins','1w',3,15),
    T_('Inspect nozzles, clear partial clogs','2w',3,10,{u:1}), T_('Check belt tension','1m',5,10,{u:1}),
    T_('Clean and lubricate rods and lead screws','3m',5,30,{u:1, ow:'Technician'}), T_('Filament dry box humidity','1w',3,5,{rd:'% RH'})]},
  {id:'fdmi', g:'3D printing', n:'Industrial FDM (F-120, Mark II)', u:['Stratasys F-120','Markforged Mark II'], k:[
    T_('Empty purge bin, clean tip wipe','1w',3,10,{u:1}), T_('Check model and support material levels','1w',3,5,{u:1}),
    T_('Clean and level print bed','2w',3,15,{u:1}), T_('Inspect nozzles and drive gears','1m',5,30,{u:1, ow:'Technician'})]},
- {id:'sla', g:'3D printing', n:'SLA printer fleet (Formlabs)', u:['Form 3B','Form 3BL','Form 4B','Form 4BL'], k:[
+ {id:'sla', g:'3D printing', n:'Generic SLA printer', u:['Form 3B','Form 3BL','Form 4B','Form 4BL'], k:[
    T_('Inspect resin tanks for cured film and damage','1w',2,10,{u:1}), T_('Wipe build platforms','1w',3,5,{u:1}),
    T_('Form Wash IPA concentration','2w',3,10,{rd:'% IPA'}), T_('Clean optical window','1m',3,10,{u:1}),
    T_('Clean Form Cure turntable and reflector','1m',3,15), T_('Resin and IPA waste to hazardous waste','1m',5,30,{ow:'Technician'})]},
@@ -713,6 +713,7 @@ function saveBoardT(){
 }
 
 /* ----- REST (comments, dashboard, copy-from-card) ------------------------- */
+function tpOpts(){ return CONFIG.APP_KEY ? {appKey:CONFIG.APP_KEY, appName:CONFIG.APP_NAME, appAuthor:'UC Davis Tech Foundry'} : undefined; }
 function restConfigured(){ return !!(CONFIG.APP_KEY && _t && _t.getRestApi); }
 function restAuthorized(){
   if(!restConfigured()) return Promise.resolve(false);
@@ -837,7 +838,7 @@ function onSummaryClick(e){
 }
 function initSummary(){
   _view = 'summary';
-  try{ _t = window._t = window.TrelloPowerUp.iframe(); }catch(e){ _t = null; }
+  try{ _t = window._t = window.TrelloPowerUp.iframe(tpOpts()); }catch(e){ _t = null; }
   _warnFn = function(m){ svToast(m); };
   applyTheme(_t); [150,500,1200,2500].forEach(function(ms){ setTimeout(function(){ applyTheme(_t); }, ms); });
   $('svBody').addEventListener('click', onSummaryClick);
@@ -1203,7 +1204,7 @@ function onEditorClick(e){
       break;
     case 'rmroutine': E.confirmRm = true; break;
     case 'rmroutine2': ok = mutate(function(){ S.k = []; S.h = []; S.fl = []; }); changed = true; E.confirmRm = false; E.started = false; endEdit(); break;
-    case 'authorize': restAuthorize().then(function(){ E.auth = true; E.copyCards = null; renderEditor(); }, function(){}); return;
+    case 'authorize': restAuthorize().then(function(){ return restAuthorized(); }).then(function(ok){ E.auth = !!ok; E.copyCards = null; renderEditor(); if(!ok) warn('Authorization was not completed. If no Trello window appeared, allow pop-ups for trello.com and try again.'); }, function(err){ warn('Authorization failed: ' + (err && err.message || 'no response from Trello') + '. Allow pop-ups for trello.com and try again.'); }); return;
     default: return;
   }
   if(a !== 'rmroutine') E.confirmRm = false;
@@ -1235,7 +1236,7 @@ function initFullApp(){
 }
 function initEditor(){
   _view = 'editor';
-  try{ _t = window._t = window.TrelloPowerUp.iframe(); }catch(e){ _t = null; }
+  try{ _t = window._t = window.TrelloPowerUp.iframe(tpOpts()); }catch(e){ _t = null; }
   applyTheme(_t); [150,500,1500].forEach(function(ms){ setTimeout(function(){ applyTheme(_t); }, ms); });
   var waits = [];
   try{ waits.push(_t.member('fullName','username').then(function(m){ _member = memberTagFrom(m) || ''; }, function(){})); }catch(e){}
@@ -1306,14 +1307,14 @@ function loadDash(){
 }
 function initDash(){
   _view = 'dash';
-  if(window.TrelloPowerUp && window.self !== window.top){ try{ _t = window._t = window.TrelloPowerUp.iframe(); }catch(e){ _t = null; } }
+  if(window.TrelloPowerUp && window.self !== window.top){ try{ _t = window._t = window.TrelloPowerUp.iframe(tpOpts()); }catch(e){ _t = null; } }
   else { _sim = true; try{ S = norm(JSON.parse(localStorage.getItem('tf-maintain-card')||'null')); }catch(e){} }
   applyTheme(_t); [150,500,1500].forEach(function(ms){ setTimeout(function(){ applyTheme(_t); }, ms); });
   $('dashIcon').innerHTML = IC.wrench; $('verDash').textContent = 'v' + VERSION;
   $('dashView').addEventListener('click', function(e){
     var s = e.target.closest('#dSite button'); if(s){ D.site = s.getAttribute('data-v'); renderDash(); return; }
     var c = e.target.closest('[data-card]'); if(c){ try{ _t.showCard(c.getAttribute('data-card')); }catch(er){} return; }
-    if(e.target.closest('[data-a="dauth"]')){ restAuthorize().then(loadDash, function(){}); return; }
+    if(e.target.closest('[data-a="dauth"]')){ restAuthorize().then(loadDash, function(err){ D.err = 'Authorization failed: ' + (err && err.message || 'no response from Trello') + '. Allow pop-ups for trello.com and try again.'; renderDash(); }); return; }
     if(e.target.closest('#dashRefresh')) loadDash();
   });
   $('dashView').addEventListener('change', function(e){ if(e.target.id === 'dOwner'){ D.owner = e.target.value; renderDash(); } });
@@ -1355,7 +1356,7 @@ function initConnector(){
       }catch(e){}
     };
   }catch(e){}
-  var opts = CONFIG.APP_KEY ? {appKey:CONFIG.APP_KEY, appName:CONFIG.APP_NAME, appAuthor:'UC Davis Tech Foundry'} : undefined;
+  var opts = tpOpts();
   window.TrelloPowerUp.initialize({
     'card-badges': function(t){
       return t.get('card','shared','mnt').then(function(m){ return badgesFor(m); }, function(){ return []; });
