@@ -221,6 +221,7 @@ const server = http.createServer((req, res) => {
   await page.fill('#f_n', 'Wipe build platforms with IPA');
   await page.fill('#f_evn', '3'); await page.selectOption('#f_evu', 'd');
   await page.fill('#f_tn', '20');
+  ok(await page.isVisible('#owPool [data-o="Phyllicia"]') && await page.isVisible('#owPool [data-o="Olivia"]'), 'Phyllicia and Olivia offered as owners');
   await page.click('#owPool [data-o="Technician"]');
   await page.fill('#owOther', 'Hayley K.'); await page.click('[data-a="oadd"]');
   await page.click('#f_md button[data-v="f"]');

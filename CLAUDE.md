@@ -2,7 +2,7 @@
 
 Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie Square, Sacramento). Staff and student workers check off recurring maintenance on Trello cards: machine cards (HAAS UMC 500, Kern lasers…), fleet cards (FDM printers, Formlabs SLA), and facility chore cards (sweeping, dusting, stock checks). Sibling of TF-Recharge, TF-Message, TF-Manufacture; same chassis, same visual language.
 
-**Current version: 0.8** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
+**Current version: 0.9** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
 
 ## Owner shorthand
 
@@ -25,7 +25,7 @@ Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie S
 - Mostly one machine per card; FDM and SLA fleets share one card each (machines per task); student chore cards for facility tasks.
 - Scheduling: calendar intervals, **from last completion** (default) or **fixed schedule**. A task **opens**, has a **window of N workdays**, then is **overdue**. Weekends never count. **Holidays are not skipped** (owner decision).
 - Machines (v0.5): no card-level units list. Each task's **Applies to** is **Not specified** (default, one check) or **Specific machine(s)** (machine chips). A machine is **Model + Machine name** (e.g. `Bambu X1C` + `#2`), stored as the key `'Model|Machine'`; the face chip shows the machine name (or the model if unnamed). Since v0.7 machines are added only through the Model + Machine inputs (no pick-list of the card's machines); added machines show as chips with an × to remove. **Built-in templates never pre-populate machines** (every task lands as Not specified); board templates saved from a card keep whatever machines that card's tasks had.
-- Owners: zero or more per task (roles, board members, or a typed "Other" name). None = anyone.
+- Owners: zero or more per task (roles, board members, `CONFIG.STAFF` names, or a typed "Other" name). None = anyone. `CONFIG.STAFF` (v0.9: Phyllicia, Olivia) is always offered; a name is skipped when a board member with that first name is already listed.
 - Time needed (minutes) per task, shown on face, editor, template table, dashboard.
 - Task edits are drafts: Edit turns into **Save / Cancel**; nothing is written until Save. Header **Cancel changes** restores the card as it was when the expanded view opened, then closes it.
 - Adding from a template: a check-box per task (tasks already on the card start unchecked); can be done any number of times. Same for Copy from another card.
