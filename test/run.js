@@ -178,7 +178,8 @@ const server = http.createServer((req, res) => {
   await page.click('[data-a="apply"]');
   ok((await page.$$eval('.trow', r => r.length)) === 3, 'pick and choose: 3 of 6 SLA tasks added');
   const t0 = await page.evaluate(() => S.k[0]);
-  ok(t0.ap === 'm' && t0.m.length === 4 && t0.m[0].indexOf('|') > 0 && t0.tn === 10, 'template task brings machines and time needed', t0);
+  ok(!t0.ap && !t0.m && t0.tn === 10, 'template task: machine not specified, brings time needed', t0);
+  ok(await page.evaluate(() => BUILTIN.every(tp => tp.k.every(r => !r[3]))), 'no built-in template pre-populates machines');
   ok(!(await page.isVisible('text=Units')), 'no separate Units section');
   await page.click('[data-a="picker"]');
   ok(await page.isVisible('text=Add tasks from a template'), 'can add from a template again');
@@ -186,6 +187,15 @@ const server = http.createServer((req, res) => {
   ok((await page.$$eval('.selRow:checked', x => x.length)) === 3 && await page.isVisible('text=(already on card)'), 'second visit: tasks already on the card start unchecked');
   await page.click('[data-a="apply"]');
   ok((await page.$$eval('.trow', r => r.length)) === 6, 'remaining 3 tasks added');
+  // give the first task three machines via the input fields
+  await page.click('.trow:first-child [data-a="edit"]');
+  await page.click('#f_ap button[data-v="m"]');
+  ok(!(await page.isVisible('#mPool')) && !(await page.isVisible('text=Select all')), 'no machine pick-list; just the input fields');
+  for(const [mo, mn] of [['Form 3B',''],['Form 3BL',''],['Form 4B','#1'],['Form 4B','#9']]){ await page.fill('#mModel', mo); await page.fill('#mName', mn); await page.click('[data-a="madd"]'); }
+  ok((await page.$$eval('#mList .mchip', x => x.length)) === 4, 'added machines listed under the inputs');
+  await page.click('#mList [data-a="mrm"][data-u="Form 4B|#9"]');
+  ok(JSON.stringify(await page.evaluate(() => E.draft.m)) === '["Form 3B|","Form 3BL|","Form 4B|#1"]', 'x removes a machine from the task', await page.evaluate(() => E.draft.m));
+  await page.click('.trow:first-child [data-a="save"]');
   await page.click('.trow:first-child [data-a="log"]');
   ok(await page.isVisible('#lgUnits'), 'specific-machine task log form shows machine picks');
   await page.click('#lgUnits .pick[data-u="Form 3BL|"]');
@@ -194,7 +204,7 @@ const server = http.createServer((req, res) => {
   await page.click('[data-a="dolog"]');
   await page.waitForTimeout(400);
   const ed1 = await page.evaluate(() => ({h:S.h, fl:S.fl.length, q:S.q.length, stored: !!localStorage.getItem('tf-maintain-card')}));
-  ok(ed1.h.length === 1 && ed1.h[0].u.length === 3 && ed1.h[0].u.indexOf('Form 3BL|') < 0 && ed1.h[0].nt === 'tank swapped', 'log with machine subset + note', ed1.h);
+  ok(ed1.h.length === 1 && ed1.h[0].u.length === 2 && ed1.h[0].u.indexOf('Form 3BL|') < 0 && ed1.h[0].nt === 'tank swapped', 'log with machine subset + note', ed1.h);
   ok(ed1.fl === 1 && ed1.q === 1, 'problem found -> flag + queued comment');
   ok(ed1.stored, 'saved to browser storage in standalone');
   ok(await page.isVisible('text=Open issues'), 'open issue listed in the editor');
@@ -213,6 +223,7 @@ const server = http.createServer((req, res) => {
   await page.fill('#owOther', 'Hayley K.'); await page.click('[data-a="oadd"]');
   await page.click('#f_md button[data-v="f"]');
   ok(await page.isVisible('#f_an'), 'fixed schedule reveals its first due date');
+  await page.click('#f_ap button[data-v="m"]');
   await page.fill('#mModel', 'Form 4B'); await page.fill('#mName', '#2'); await page.click('[data-a="madd"]');
   ok((await page.evaluate(() => E.draft.m)).indexOf('Form 4B|#2') >= 0, 'add a machine: model + machine name');
   ok((await page.evaluate(() => S.k[1].n)) !== 'Wipe build platforms with IPA', 'nothing saved until Save');

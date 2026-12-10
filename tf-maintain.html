@@ -117,6 +117,9 @@
   .uchip button:hover{color:var(--head); background:var(--subtle-h)}
   .pick{appearance:none; font-size:12px; font-weight:600; border:1px solid var(--line); background:transparent; color:var(--dim); border-radius:999px; padding:3px 10px}
   .pick[aria-pressed="true"]{border-color:var(--blue); color:var(--blue); background:var(--blue-bg)}
+  .mchip{display:inline-flex; align-items:center; gap:4px; padding-right:4px}
+  .mrm{appearance:none; border:0; background:transparent; color:inherit; padding:1px; display:grid; place-items:center; border-radius:50%; cursor:pointer}
+  .mrm:hover{background:var(--blue-bg)}
   .pill{display:inline-block; font-size:11px; font-weight:700; border-radius:3px; padding:1px 6px; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; background:var(--subtle); color:var(--dim)}
   .pill.over{background:var(--amber-bg); color:var(--amber)}
   .pill.due{background:var(--blue-bg); color:var(--blue)}
@@ -253,7 +256,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.6';
+var VERSION = '0.7';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -548,7 +551,7 @@ function undoRecent(k, unit){
       or ['Model|Machine',...] or ''), reading label, [owners],
       schedule ('' = from last, 'f:m1' = fixed day 1 monthly, 'f:w1' = fixed
       weekly from Monday, 'fYYYY-MM-DD' = saved anchor), minutes needed]     */
-function T_(name, ev, w, mins, o){ o = o || {}; return [name, ev, w, o.u ? 'u' : '', o.rd||'', o.ow ? [o.ow] : [], o.s||'', mins||0]; }
+function T_(name, ev, w, mins, o){ o = o || {}; return [name, ev, w, '', o.rd||'', o.ow ? [o.ow] : [], o.s||'', mins||0]; }
 var FLEET_MODELS = ['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','OrangeStorm Giga','Stratasys F-120','Vision Miner 22 IDEX','Markforged Mark II',
   'HP Jet Fusion 5200','HP Jet Fusion 580 Color','Form 3B','Form 3BL','Form 4B','Form 4BL','Stratasys J5 MediJet','Stratasys J5 Digital Anatomy',
   'CADworks3D ProFluidics 285D','Filabot EX2','Kern Micro 24 (200W)','Kern LC50 LaserCELL (450W)','Kern FC50 FiberCELL (1000W)','HAAS UMC 500','HAAS SR-3015',
@@ -912,6 +915,11 @@ function ownerPool(d){
   ownList(d).forEach(function(o){ if(pool.indexOf(o) < 0) pool.push(o); });
   return pool;
 }
+function modelSuggestions(){
+  var seen = {}, out = [];
+  cardMachines().map(function(u){ return mParts(u)[0]; }).concat(FLEET_MODELS).forEach(function(x){ if(x && !seen[x]){ seen[x] = 1; out.push(x); } });
+  return out;
+}
 function taskEditForm(d){
   var e = parseEv(d.ev), spec = d.ap === 'm', own = ownList(d);
   var h = '<div class="tform" data-draft="1">';
@@ -926,11 +934,10 @@ function taskEditForm(d){
   // machines
   h += '<div class="fl"><span class="lb">Applies to</span>' + segHtml('f_ap', [['','Not specified'],['m','Specific machine(s)']], spec ? 'm' : '', 'data-f="ap"') + '</div>';
   if(spec){
-    var pool = cardMachines(d);
-    h += '<div class="fl"><span class="lb">Machines for this task' + (pool.length > 1 ? ' <button type="button" class="lnk" data-a="mall">Select all</button>' : '') + '</span>';
-    h += '<div class="chips" id="mPool">' + (pool.length ? pool.map(function(u){ return '<button type="button" class="pick" data-a="mtog" data-u="' + esc(u) + '" aria-pressed="' + ((d.m||[]).indexOf(u) >= 0) + '">' + esc(mFull(u)) + '</button>'; }).join('') : '<span class="hint">No machines yet. Add one below.</span>') + '</div>';
-    h += '<div class="inl" style="margin-top:6px; flex-wrap:wrap"><input class="fin" id="mModel" list="fleetModels" maxlength="40" placeholder="Model, e.g. Bambu X1C" style="flex:2 1 180px"><input class="fin" id="mName" maxlength="24" placeholder="Machine, e.g. #2" style="flex:1 1 110px"><button type="button" class="btn" data-a="madd">Add machine</button></div>';
-    h += '<datalist id="fleetModels">' + FLEET_MODELS.map(function(x){ return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>';
+    h += '<div class="fl"><span class="lb">Machines for this task</span>';
+    h += '<div class="inl" style="flex-wrap:wrap"><input class="fin" id="mModel" list="fleetModels" maxlength="40" placeholder="Model, e.g. Bambu X1C" style="flex:2 1 180px"><input class="fin" id="mName" maxlength="24" placeholder="Machine, e.g. #2" style="flex:1 1 110px"><button type="button" class="btn" data-a="madd">Add machine</button></div>';
+    if((d.m||[]).length) h += '<div class="chips" id="mList" style="margin-top:6px">' + d.m.map(function(u){ return '<span class="pick mchip" aria-pressed="true">' + esc(mFull(u)) + '<button type="button" class="mrm" data-a="mrm" data-u="' + esc(u) + '" aria-label="Remove ' + esc(mFull(u)) + '">' + IC.x + '</button></span>'; }).join('') + '</div>';
+    h += '<datalist id="fleetModels">' + modelSuggestions().map(function(x){ return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>';
   }
   // owners
   h += '<div class="fl"><span class="lb">Owners (none = anyone)</span><div class="chips" id="owPool">' + ownerPool(d).map(function(o){ return '<button type="button" class="pick" data-a="otog" data-o="' + esc(o) + '" aria-pressed="' + (own.indexOf(o) >= 0) + '">' + esc(o) + (CONFIG.ROLES.indexOf(o) >= 0 ? 's' : '') + '</button>'; }).join('') + '</div>';
@@ -1153,8 +1160,7 @@ function onEditorClick(e){
     case 'save': if(!saveDraft()) return; changed = true; break;
     case 'cancel': endEdit(); break;
     case 'del': ok = mutate(function(){ S.k = S.k.filter(function(x){ return x.i !== d.i; }); S.fl = S.fl.filter(function(f){ return f.k !== d.i; }); }); if(ok) endEdit(); changed = true; break;
-    case 'mtog': readPending(); var mu = b.getAttribute('data-u'); d.m = d.m || []; d.m = d.m.indexOf(mu) >= 0 ? d.m.filter(function(x){ return x !== mu; }) : d.m.concat(mu); break;
-    case 'mall': readPending(); d.m = cardMachines(d); break;
+    case 'mrm': readPending(); var rm = b.getAttribute('data-u'); d.m = (d.m||[]).filter(function(x){ return x !== rm; }); break;
     case 'madd':
       readPending();
       var mo = ($('mModel').value||'').replace(/\|/g,'/').trim(), mn = ($('mName').value||'').replace(/\|/g,'/').trim();
