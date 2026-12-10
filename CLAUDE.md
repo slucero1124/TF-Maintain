@@ -2,7 +2,7 @@
 
 Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie Square, Sacramento). Staff and student workers check off recurring maintenance on Trello cards: machine cards (HAAS UMC 500, Kern lasers…), fleet cards (FDM printers, Formlabs SLA), and facility chore cards (sweeping, dusting, stock checks). Sibling of TF-Recharge, TF-Message, TF-Manufacture; same chassis, same visual language.
 
-**Current version: 0.7** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
+**Current version: 0.8** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
 
 ## Owner shorthand
 
@@ -85,6 +85,8 @@ Template task tuple: `[name, interval, window, machines, readingLabel, [owners],
 1. trello.com/power-ups/admin → TF-Maintain → API key → generate; add the GitHub Pages origin as an allowed origin.
 2. Put the key in `CONFIG.APP_KEY`, bump version, ship.
 3. Each member taps "Authorize TF-Maintain" once (editor history section or dashboard).
+
+Authorization (v0.8): **not** `t.getRestApi().authorize()` (in v0.5–0.7 its pop-up landed back on our own page and never returned the token). `restAuthorize()` opens `trello.com/1/authorize?…&callback_method=postMessage&return_url=<origin>` (Trello's documented client.js flow), takes the token from Trello's `postMessage` (origin `https://trello.com`, source = the pop-up), and saves it per member with `t.storeSecret('tfm_token')`. `restToken()` reads it with `t.loadSecret` in any frame (falls back to the library's token). `boot()` also accepts a `#token=` fragment redirect and hands it to `window.opener`. Can't be tested against real trello.com from the cloud container (host blocked); the mock covers the message path.
 
 Known gap: two members viewing the same card at the same moment could both post the same queued comment (connector flush is per-browser). Rare; revisit if seen.
 

@@ -41,6 +41,8 @@ const STUB = `
     showCard: function(id){ top.__shown = id; },
     getContext: function(){ return {theme:'dark', card:'card1', board:'board1'}; },
     signUrl: function(u){ return u + '#signed'; },
+    storeSecret: function(k, v){ top.__secrets = top.__secrets || {}; top.__secrets[k] = v; return Promise.resolve(); },
+    loadSecret: function(k){ return Promise.resolve((top.__secrets || {})[k]); },
     __opts: null,
     getRestApi: function(){ if(!(t.__opts && t.__opts.appKey)) throw new Error('appKey required'); return { isAuthorized: function(){ return Promise.resolve(!!top.__authorized); }, getToken: function(){ return Promise.resolve(top.__authorized ? 'tok' : null); }, authorize: function(){ top.__authorized = true; return Promise.resolve('tok'); } }; }
   };
@@ -352,21 +354,31 @@ const server = http.createServer((req, res) => {
   ok(await hp.evaluate(() => window.__sets.some(s => s.data.mnt)), 'connector performs relayed saves');
   // comment queue flush
   const fl = await fr.evaluate(async () => {
-    CONFIG.APP_KEY = 'testkey'; window.top.__authorized = true;
+    CONFIG.APP_KEY = 'testkey'; window.top.__secrets = {tfm_token: 'b'.repeat(64)};
     var m = {v:1, k:[], h:[], fl:[], q:[{i:100, x:'first'}, {i:200, x:'second'}]};
     var h = await flushQueue(window.top.__capT, m, 100);
     return {h:h, mntq: window.top.__store.card.mntq};
   });
   ok(fl.h === 200 && fl.mntq && fl.mntq.h === 200, 'flush posts only unposted comments and records the high-water mark', fl);
-  ok(posted.length === 1 && posted[0].method === 'POST' && /cards\/card1\/actions\/comments/.test(posted[0].url) && /text=second/.test(posted[0].url), 'comment POSTed to the card', posted);
+  ok(posted.length === 1 && posted[0].method === 'POST' && /cards\/card1\/actions\/comments/.test(posted[0].url) && /text=second/.test(posted[0].url) && /token=b{64}/.test(posted[0].url), 'comment POSTed to the card', posted);
 
   // expanded view inside Trello: Authorize works
-  await hp.evaluate(() => { window.__authorized = false; window.__store.card = {mnt:{v:1, s:'davis', k:[{i:'a', n:'Sweep', ev:'1w', w:3}], h:[], fl:[], q:[{i:1, x:'waiting'}]}}; });
+  await hp.evaluate(() => { window.__authorized = false; window.__secrets = {}; window.__store.card = {mnt:{v:1, s:'davis', k:[{i:'a', n:'Sweep', ev:'1w', w:3}], h:[], fl:[], q:[{i:1, x:'waiting'}]}}; });
   fr = await mount(BASE + '/' + FILE + '?view=editor');
   await hp.waitForTimeout(400);
   ok(await fr.isVisible('[data-a="authorize"]'), 'expanded view offers Authorize when not yet authorized');
-  await fr.click('[data-a="authorize"]'); await hp.waitForTimeout(400);
-  ok(await hp.evaluate(() => window.__authorized === true) && !(await fr.isVisible('[data-a="authorize"]')), 'Authorize in the expanded view grants access');
+  const au = await fr.evaluate(() => { window.__opened = []; window.open = function(u){ window.__opened.push(u); return {closed:false, close:function(){ this.closed = true; }}; }; return authUrl(); });
+  ok(/^https:\/\/trello\.com\/1\/authorize\?/.test(au) && /callback_method=postMessage/.test(au) && /scope=read,write/.test(au) && /expiration=never/.test(au) && /key=c89327f7819118b25317794fb816c9fe/.test(au) && /return_url=http%3A%2F%2Flocalhost/.test(au), 'Authorize opens Trello\'s own approval page with our key', au);
+  await fr.click('[data-a="authorize"]'); await hp.waitForTimeout(200);
+  ok((await fr.evaluate(() => window.__opened.length)) === 1, 'one Trello window opened');
+  await fr.evaluate(() => window.postMessage({type:'tfm-token', token:'a'.repeat(64)}, location.origin)); await hp.waitForTimeout(400);
+  ok(await hp.evaluate(() => (window.__secrets || {}).tfm_token === 'a'.repeat(64)) && !(await fr.isVisible('[data-a="authorize"]')), 'token from Trello is stored for this member; Authorize link disappears');
+  // closing the window without allowing gives a clear message
+  await hp.evaluate(() => { window.__secrets = {}; });
+  fr = await mount(BASE + '/' + FILE + '?view=editor'); await hp.waitForTimeout(400);
+  await fr.evaluate(() => { window.open = function(){ return {closed:true, close:function(){}}; }; });
+  await fr.click('[data-a="authorize"]'); await hp.waitForTimeout(1800);
+  ok(/closed before Allow/.test(await fr.textContent('#warn')), 'closing the Trello window: clear message', await fr.textContent('#warn'));
 
   /* ===== 6. dashboard (standalone demo data) ===== */
   console.log('\nDashboard');

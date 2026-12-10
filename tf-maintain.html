@@ -256,7 +256,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.7';
+var VERSION = '0.8';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -717,16 +717,58 @@ function saveBoardT(){
 
 /* ----- REST (comments, dashboard, copy-from-card) ------------------------- */
 function tpOpts(){ return CONFIG.APP_KEY ? {appKey:CONFIG.APP_KEY, appName:CONFIG.APP_NAME, appAuthor:'UC Davis Tech Foundry'} : undefined; }
-function restConfigured(){ return !!(CONFIG.APP_KEY && _t && _t.getRestApi); }
-function restAuthorized(){
-  if(!restConfigured()) return Promise.resolve(false);
-  try{ return _t.getRestApi().isAuthorized().catch(function(){ return false; }); }catch(e){ return Promise.resolve(false); }
+function restConfigured(){ return !!(CONFIG.APP_KEY && _t); }
+/* Token: our own pop-up flow (Trello's documented callback_method=postMessage, as in client.js),
+   stored per member with t.storeSecret so every frame (face, editor, dash, connector) can use it.
+   Falls back to a token the Trello client library may hold from earlier versions. */
+var TOKEN_KEY = 'tfm_token', _memToken = null;
+function restToken(t){
+  t = t || _t;
+  if(_memToken) return Promise.resolve(_memToken);
+  if(!t) return Promise.resolve(null);
+  var p; try{ p = t.loadSecret ? t.loadSecret(TOKEN_KEY) : null; }catch(e){ p = null; }
+  return Promise.resolve(p).catch(function(){ return null; }).then(function(tok){
+    if(tok) return tok;
+    try{ return t.getRestApi().getToken().catch(function(){ return null; }); }catch(e){ return null; }
+  });
+}
+function restAuthorized(t){
+  if(!CONFIG.APP_KEY || !(t || _t)) return Promise.resolve(false);
+  return restToken(t).then(function(tok){ return !!tok; });
+}
+function authUrl(){
+  return 'https://trello.com/1/authorize?expiration=never&name=' + encodeURIComponent(CONFIG.APP_NAME) +
+    '&scope=read,write&response_type=token&callback_method=postMessage&key=' + encodeURIComponent(CONFIG.APP_KEY) +
+    '&return_url=' + encodeURIComponent(location.origin);
 }
 function restAuthorize(){
-  try{ return _t.getRestApi().authorize({scope:'read,write', expiration:'never'}); }catch(e){ return Promise.reject(e); }
+  return new Promise(function(resolve, reject){
+    var w = null, done = false, iv = null;
+    try{ w = window.open(authUrl(), 'tfm_auth', 'width=580,height=700'); }catch(e){}
+    if(!w){ reject(new Error('the Trello window was blocked')); return; }
+    function finish(err, tok){
+      if(done) return; done = true;
+      window.removeEventListener('message', onMsg); clearInterval(iv);
+      try{ if(!w.closed) w.close(); }catch(e){}
+      if(err){ reject(err); return; }
+      _memToken = tok;
+      var p; try{ p = _t.storeSecret(TOKEN_KEY, tok); }catch(e){ p = null; }
+      Promise.resolve(p).then(function(){ resolve(tok); }, function(){ resolve(tok); });
+    }
+    function onMsg(e){
+      var fromTrello = e.origin === 'https://trello.com' && e.source === w;
+      var fromSelf = e.origin === location.origin && e.data && e.data.type === 'tfm-token';
+      if(!fromTrello && !fromSelf) return;
+      var tok = fromSelf ? e.data.token : e.data;
+      if(typeof tok === 'string' && /^[A-Za-z0-9]{32,}$/.test(tok)) finish(null, tok);
+      else finish(new Error('Trello did not return access (was Allow clicked?)'));
+    }
+    window.addEventListener('message', onMsg);
+    iv = setInterval(function(){ var c = true; try{ c = w.closed; }catch(e){} if(c) setTimeout(function(){ finish(new Error('the Trello window closed before Allow was clicked')); }, 800); }, 600);
+  });
 }
 function restCall(t, method, path, params){
-  return t.getRestApi().getToken().then(function(tok){
+  return restToken(t).then(function(tok){
     if(!tok) throw new Error('not authorized');
     var q = 'key=' + encodeURIComponent(CONFIG.APP_KEY) + '&token=' + encodeURIComponent(tok);
     Object.keys(params||{}).forEach(function(k){ q += '&' + k + '=' + encodeURIComponent(params[k]); });
@@ -1210,7 +1252,7 @@ function onEditorClick(e){
       break;
     case 'rmroutine': E.confirmRm = true; break;
     case 'rmroutine2': ok = mutate(function(){ S.k = []; S.h = []; S.fl = []; }); changed = true; E.confirmRm = false; E.started = false; endEdit(); break;
-    case 'authorize': restAuthorize().then(function(){ return restAuthorized(); }).then(function(ok){ E.auth = !!ok; E.copyCards = null; renderEditor(); if(!ok) warn('Authorization was not completed. If no Trello window appeared, allow pop-ups for trello.com and try again.'); }, function(err){ warn('Authorization failed: ' + (err && err.message || 'no response from Trello') + '. Allow pop-ups for trello.com and try again.'); }); return;
+    case 'authorize': restAuthorize().then(function(){ return restAuthorized(); }).then(function(ok){ E.auth = !!ok; E.copyCards = null; renderEditor(); if(!ok) warn('Authorization was not completed. If no Trello window appeared, allow pop-ups for trello.com and try again.'); }, function(err){ warn('Authorization did not finish: ' + (err && err.message || 'no response from Trello') + '. Tap Authorize to try again.'); }); return;
     default: return;
   }
   if(a !== 'rmroutine') E.confirmRm = false;
@@ -1320,7 +1362,7 @@ function initDash(){
   $('dashView').addEventListener('click', function(e){
     var s = e.target.closest('#dSite button'); if(s){ D.site = s.getAttribute('data-v'); renderDash(); return; }
     var c = e.target.closest('[data-card]'); if(c){ try{ _t.showCard(c.getAttribute('data-card')); }catch(er){} return; }
-    if(e.target.closest('[data-a="dauth"]')){ restAuthorize().then(loadDash, function(err){ D.err = 'Authorization failed: ' + (err && err.message || 'no response from Trello') + '. Allow pop-ups for trello.com and try again.'; renderDash(); }); return; }
+    if(e.target.closest('[data-a="dauth"]')){ restAuthorize().then(loadDash, function(err){ D.err = 'Authorization did not finish: ' + (err && err.message || 'no response from Trello') + '. Tap Authorize to try again.'; renderDash(); }); return; }
     if(e.target.closest('#dashRefresh')) loadDash();
   });
   $('dashView').addEventListener('change', function(e){ if(e.target.id === 'dOwner'){ D.owner = e.target.value; renderDash(); } });
@@ -1334,9 +1376,8 @@ function flushQueue(t, m, qh){
   var items = m.q.filter(function(x){ return x && x.i > qh; }).sort(function(a,b){ return a.i - b.i; });
   if(!items.length) return Promise.resolve(qh);
   _flushing = true;
-  var api; try{ api = t.getRestApi(); }catch(e){ _flushing = false; return Promise.resolve(qh); }
   var card = t.getContext().card, h = qh;
-  return api.isAuthorized().then(function(ok){
+  return restAuthorized(t).then(function(ok){
     if(!ok) return h;
     var chain = Promise.resolve();
     items.forEach(function(it){
@@ -1417,6 +1458,13 @@ function memberTagFrom(m){
   return p.length === 1 ? p[0] : p[0] + ' ' + p[p.length-1].charAt(0).toUpperCase() + '.';
 }
 function boot(){
+  var hm = /[#&]token=([A-Za-z0-9]+)/.exec(location.hash || '');
+  if(hm && window.opener){
+    try{ window.opener.postMessage({type:'tfm-token', token:hm[1]}, location.origin); }catch(e){}
+    document.body.textContent = 'TF-Maintain is authorized. You can close this window.';
+    setTimeout(function(){ try{ window.close(); }catch(e){} }, 300);
+    return;
+  }
   var view = getParam('view'), framed = (window.self !== window.top), hasTrello = (typeof window.TrelloPowerUp !== 'undefined');
   if(view === 'dash'){ initDash(); return; }
   if(hasTrello && framed && view === 'summary'){ initSummary(); return; }
