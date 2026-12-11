@@ -256,7 +256,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.11';
+var VERSION = '0.12';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -559,76 +559,71 @@ var FLEET_MODELS = ['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','
   'Kent KTM-3VKF','Acer E-Mill','Jet GBH-1340A','Shopbot 4x4','Shaper Origin','Wazer Pro','Langmuir Titan 25T','Formech 450 DT','Silhouette Cameo 4 Pro',
   'Morgan Press GT-100T','LMS PIM-MODEL-150A','eufyMake E1 UV Printer'];
 var BUILTIN = [
+ /* 3D printing */
+ {id:'mf', g:'3D printing', n:'DLP 3D printer', u:[], k:[
+   T_('Inspect vat film, filter resin','1w',3,15), T_('Clean build plate','1w',3,10), T_('Clean projector glass','1m',3,10)]},
  {id:'fdm', g:'3D printing', n:'FDM 3D printer', u:[], k:[
    T_('Clean build plates (wipe + IPA)','1w',3,5), T_('Wipe enclosures, empty purge bins','1w',3,15),
    T_('Clean nozzle tip wipers','1w',3,5), T_('Vacuum build chamber debris','1w',3,10),
-   T_('Check filament and support material levels','1w',3,5), T_('Filament dry box humidity','1w',3,5,{rd:'% RH'}),
+   T_('Check filament and support material levels','1w',3,5), T_('Check filament dry box humidity','1w',3,5,{rd:'% RH'}),
    T_('Inspect nozzles and drive gears, clear partial clogs','2w',3,15), T_('Check machine for open maintenance routines','2w',3,5),
    T_('TF Benchy test print','1m',5,15), T_('Check bed level','1m',5,10),
    T_('Clean and lubricate rods and lead screws','3m',5,30,{ow:'Technician'})]},
+ {id:'mjf', g:'3D printing', n:'MJF 3D printer', u:[], k:[
+   T_('Check printer for open maintenance tasks','1w',2,10), T_('Empty the powder vacuum','1w',3,10),
+   T_('Dry-mop the MJF area','1w',3,15), T_('Wipe down outside of machines','2w',3,15)]},
+ {id:'pj', g:'3D printing', n:'PolyJet 3D printer', u:[], k:[
+   T_('Clean printheads and roller wiper','1w',2,15), T_('Run pattern test','1w',2,10),
+   T_('Empty waste container','2w',3,10), T_('Check UV lamp hours','1m',3,5,{rd:'hrs'})]},
  {id:'sla', g:'3D printing', n:'SLA 3D printer', u:[], k:[
    T_('Agitate resin in the resin tank','1w',2,5), T_('Shake resin bottles and cartridges','1w',2,5),
    T_('Inspect for resin spills and drips','1w',2,5), T_('Inspect resin tanks for cured film and damage','1w',2,10),
-   T_('Wipe build platforms','1w',3,5), T_('Form Wash IPA concentration','2w',3,10,{rd:'% IPA'}),
+   T_('Wipe build platforms','1w',3,5), T_('Check Form Wash IPA concentration','2w',3,10,{rd:'% IPA'}),
    T_('Clean optical window','1m',3,10), T_('Clean Form Cure turntable and reflector','1m',3,15),
    T_('Check liquid hazardous waste volume','1w',3,5), T_('Check solid hazardous waste volume','1w',3,5)]},
- {id:'mjf', g:'3D printing', n:'HP Jet Fusion (MJF)', u:[], k:[
-   T_('Check printer for open maintenance tasks','1w',2,10), T_('Empty the powder vacuum','1w',3,10),
-   T_('Dry-mop the MJF area','1w',3,15), T_('Wipe down outside of machines','2w',3,15)]},
- {id:'pj', g:'3D printing', n:'Stratasys J5 PolyJet', u:['Stratasys J5 MediJet','Stratasys J5 Digital Anatomy'], k:[
-   T_('Clean printheads and roller wiper','1w',2,15,{u:1}), T_('Pattern test','1w',2,10,{u:1}),
-   T_('Empty waste container','2w',3,10,{u:1}), T_('UV lamp hours','1m',3,5,{u:1, rd:'hrs'})]},
- {id:'mf', g:'3D printing', n:'CADworks3D ProFluidics 285D', u:[], k:[
-   T_('Inspect vat film, filter resin','1w',3,15), T_('Clean build plate','1w',3,10), T_('Clean projector glass','1m',3,10)]},
- {id:'haas', g:'Machining', n:'HAAS UMC 500', u:[], k:[
-   T_('Coolant concentration','1w',2,5,{rd:'% Brix'}), T_('Check coolant level, top off','1w',2,10),
-   T_('Clear chips, wipe enclosure and windows','1w',3,20), T_('Drain air regulator / filter bowl','2w',3,5),
-   T_('Way lube and spindle oil levels','2w',3,10), T_('Clean chip screens and conveyor','1m',5,30),
-   T_('Inspect tool holders and pull studs','3m',5,45,{ow:'Engineer'}), T_('Probe calibration','3m',5,30,{ow:'Engineer'})]},
- {id:'router', g:'Machining', n:'CNC routers (SR-3015, Shopbot)', u:['HAAS SR-3015','Shopbot 4x4'], k:[
-   T_('Vacuum table and spoilboard','1w',3,15,{u:1}), T_('Empty dust collector','1w',3,15),
-   T_('Inspect collets and bits','1m',5,15,{u:1}), T_('Clean and lube rails and screws','1m',5,30,{u:1, ow:'Technician'})]},
- {id:'manual', g:'Machining', n:'Manual mill and lathe', u:['Kent KTM-3VKF','Acer E-Mill','Jet GBH-1340A'], k:[
-   T_('Clean chips, oil exposed ways','1w',3,15,{u:1}), T_('Check coolant level, top off','1w',3,10), T_('Check oil sight glasses','1m',3,5,{u:1}),
-   T_('Inspect guards and e-stops','1m',3,10,{u:1})]},
- {id:'co2', g:'Cutting', n:'Kern CO2 laser', u:[], k:[
-   T_('Clean lens and mirrors','1w',2,20), T_('Drain air assist compressor','2w',3,5),
-   T_('Chiller water level and temperature','1m',3,5,{rd:'°C'}), T_('Clean honeycomb bed and debris tray','1m',3,30),
-   T_('Exhaust and filter check','3m',5,30,{ow:'Technician'})]},
- {id:'fiber', g:'Cutting', n:'Kern FC50 FiberCELL (1000W)', u:[], k:[
-   T_('Clean protective window','1w',2,10), T_('Chiller water level and temperature','1m',3,5,{rd:'°C'}),
-   T_('Clean slats and debris tray','1m',3,30), T_('Fume extraction filter check','3m',5,20)]},
- {id:'wj', g:'Cutting', n:'Wazer Pro waterjet', u:[], k:[
-   T_('Empty abrasive waste bucket','1w',3,15), T_('Abrasive level','1w',3,5,{rd:'lb'}),
-   T_('Inspect nozzle and focusing tube','1m',3,15), T_('Change tank water','1m',5,45)]},
- {id:'vinyl', g:'Cutting', n:'Silhouette Cameo 4 Pro', u:[], k:[
+ /* machining and cutting */
+ {id:'cnc', g:'Machining and cutting', n:'CNC machining', u:[], k:[
+   T_('Clear chips, wipe enclosures and windows','1w',3,20), T_('Check coolant concentration','1w',2,5,{rd:'% Brix'}),
+   T_('Check coolant level, top off','1w',2,10), T_('Vacuum router tables and spoilboards','1w',3,15),
+   T_('Empty router dust collector','1w',3,15), T_('Oil exposed ways on manual machines','1w',3,10),
+   T_('Drain air regulator and filter bowl','2w',3,5), T_('Check way lube, spindle oil and sight glasses','2w',3,10),
+   T_('Clean chip screens and conveyor','1m',5,30), T_('Inspect collets and cutting tools','1m',5,15),
+   T_('Inspect guards and e-stops','1m',3,10), T_('Clean and lubricate router rails and screws','1m',5,30,{ow:'Technician'}),
+   T_('Inspect tool holders and pull studs','3m',5,45,{ow:'Engineer'})]},
+ {id:'laser', g:'Machining and cutting', n:'Laser cutter', u:[], k:[
+   T_('Clean optics (lens, mirrors, protective window)','1w',2,20), T_('Drain air assist compressor','2w',3,5),
+   T_('Check chiller water level and temperature','1m',3,5,{rd:'°C'}), T_('Clean bed, slats and debris tray','1m',3,30),
+   T_('Check exhaust and fume extraction filters','3m',5,30,{ow:'Technician'})]},
+ {id:'vinyl', g:'Machining and cutting', n:'Vinyl cutter', u:[], k:[
    T_('Clean cutting mat','2w',5,5), T_('Inspect and replace blade','1m',5,10)]},
- {id:'uv', g:'Other equipment', n:'eufyMake E1 UV printer', u:[], k:[
-   T_('Nozzle check print','1w',2,10), T_('Clean wiper and capping station','1w',3,15),
-   T_('Ink levels','1w',3,5), T_('Clean print platform and carriage rails','1m',5,20)]},
- {id:'vac', g:'Other equipment', n:'Formech 450 DT vacuum former', u:[], k:[
-   T_('Clean platen and heater guard','1m',5,20), T_('Inspect seals and gaskets','3m',5,15)]},
- {id:'mold', g:'Other equipment', n:'Injection presses', u:['Morgan Press GT-100T','LMS PIM-MODEL-150A'], k:[
-   T_('Purge and clean barrel and nozzle','1m',5,30,{u:1}), T_('Inspect mold faces and vents','1m',5,15,{u:1}),
-   T_('Check air and hydraulic lines','3m',5,20,{u:1, ow:'Engineer'})]},
- {id:'brake', g:'Other equipment', n:'Langmuir Titan 25T press brake', u:[], k:[
+ {id:'wj', g:'Machining and cutting', n:'Waterjet', u:[], k:[
+   T_('Empty abrasive waste bucket','1w',3,15), T_('Check abrasive level','1w',3,5,{rd:'lb'}),
+   T_('Inspect nozzle and focusing tube','1m',3,15), T_('Change tank water','1m',5,45)]},
+ /* other equipment */
+ {id:'mold', g:'Other equipment', n:'Injection molding', u:[], k:[
+   T_('Purge and clean barrel and nozzle','1m',5,30), T_('Inspect mold faces and vents','1m',5,15),
+   T_('Check air and hydraulic lines','3m',5,20,{ow:'Engineer'})]},
+ {id:'brake', g:'Other equipment', n:'Press brake', u:[], k:[
    T_('Clean and inspect dies','1m',5,15), T_('Inspect guards and controls','1m',5,10), T_('Lubricate per manual','3m',5,20)]},
- {id:'chores', g:'Facility', n:'Shop cleaning', u:[], k:[
-   T_('Sweep floors','1w',3,20), T_('Mop floors','2w',3,30), T_('Clean bench tops','1w',3,15),
-   T_('Dust shelves and work surfaces','1m',5,30), T_('Clean sink','1w',3,10), T_('Clean partition windows','1m',5,20),
+ {id:'uv', g:'Other equipment', n:'UV printer', u:[], k:[
+   T_('Run nozzle check print','1w',2,10), T_('Clean wiper and capping station','1w',3,15),
+   T_('Check ink levels','1w',3,5), T_('Clean print platform and carriage rails','1m',5,20)]},
+ {id:'vac', g:'Other equipment', n:'Vacuum former', u:[], k:[
+   T_('Clean platen and heater guard','1m',5,20), T_('Inspect seals and gaskets','3m',5,15)]},
+ /* facility */
+ {id:'clean', g:'Facility', n:'Cleaning and organization', u:[], k:[
+   T_('Sweep floors','1w',3,20), T_('Clean bench tops','1w',3,15), T_('Clean sink','1w',3,10),
+   T_('Return loose tools to their places','1w',2,10), T_('Mop floors','2w',3,30), T_('Sort materials and offcuts','2w',3,20),
+   T_('Dust shelves and work surfaces','1m',5,30), T_('Clean partition windows','1m',5,20),
+   T_('Reorganize tool boards','1m',5,20), T_('Organize drawers','1m',5,30), T_('Organize stock shelves and racks','1m',5,30),
    T_('Wipe down tops of electrical raceways','3m',5,20), T_('Clean walls','3m',5,45), T_('Vacuum out drawers','3m',5,30),
    T_('Inspect bench cladding; clean or replace as needed','3m',5,20)]},
- {id:'organize', g:'Facility', n:'Organization', u:[], k:[
-   T_('Return loose tools to their places','1w',2,10), T_('Reorganize tool boards','1m',5,20), T_('Organize drawers','1m',5,30),
-   T_('Organize stock shelves and racks','1m',5,30), T_('Sort materials and offcuts','2w',3,20)]},
- {id:'stock', g:'Facility', n:'Supplies and restocking', u:[], k:[
+ {id:'dust', g:'Facility', n:'Dust and fume extraction', u:[], k:[
+   T_('Empty collection bins','2w',3,20), T_('Check filter pressure','1m',3,5,{rd:'Pa'}), T_('Inspect ducting and gates','3m',5,20)]},
+ {id:'stock', g:'Facility', n:'Restocking', u:[], k:[
    T_('Check inventory','1w',3,20), T_('Check filament and resin stock','1w',3,15), T_('Restock IPA','1w',3,10),
    T_('Restock cleaning solution','2w',3,5), T_('Restock rags','1w',3,5), T_('Restock paper towels','1w',3,5),
    T_('Restock gloves','1w',3,5), T_('Restock safety glasses','1m',3,5)]},
- {id:'waste', g:'Facility', n:'Waste and recycling', u:[], k:[
-   T_('Empty trash and recycling','1w',2,10), T_('Break down and dispose of cardboard','1w',3,15),
-   T_('Empty metal recycling bins','2w',3,15), T_('Check hazardous waste bin level','1w',2,5),
-   T_('Check hazardous waste labels and lids','1w',2,10), T_('Clean hazardous waste bin','3m',5,20)]},
  {id:'safety', g:'Facility', n:'Safety checks', u:[], k:[
    T_('Flush eyewash stations','1w',2,5,{s:'f:w1'}), T_('Inspect fire extinguishers','1m',3,10,{s:'f:m1'}),
    T_('Check and restock first aid kits','1m',3,10), T_('Keep exits and walkways clear','1m',3,5),
@@ -638,8 +633,10 @@ var BUILTIN = [
    T_('Wipe resin residue off SLA tools','1w',3,10), T_('Clean SLA post-processing stations','1w',3,20),
    T_('Check IPA saturation in wash stations','1w',3,10,{rd:'% IPA'}), T_('Refill wash stations with IPA','2w',3,15),
    T_('Wipe floors with IPA in the SLA post-processing area','1w',3,15)]},
- {id:'dust', g:'Facility', n:'Dust collection and fume extraction', u:[], k:[
-   T_('Empty collection bins','2w',3,20), T_('Filter pressure check','1m',3,5,{rd:'Pa'}), T_('Inspect ducting and gates','3m',5,20)]}
+ {id:'waste', g:'Facility', n:'Waste and recycling', u:[], k:[
+   T_('Empty trash and recycling','1w',2,10), T_('Break down and dispose of cardboard','1w',3,15),
+   T_('Empty metal recycling bins','2w',3,15), T_('Check hazardous waste bin level','1w',2,5),
+   T_('Check hazardous waste labels and lids','1w',2,10), T_('Clean hazardous waste bin','3m',5,20)]}
 ];
 var BOARD_T = {};   // board-shared 'mntT': {id:{n, u?, k:[tuples]}} -- custom templates + edited built-ins
 function tplList(){
