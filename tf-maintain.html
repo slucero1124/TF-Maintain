@@ -256,7 +256,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.10';
+var VERSION = '0.11';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -559,21 +559,22 @@ var FLEET_MODELS = ['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','
   'Kent KTM-3VKF','Acer E-Mill','Jet GBH-1340A','Shopbot 4x4','Shaper Origin','Wazer Pro','Langmuir Titan 25T','Formech 450 DT','Silhouette Cameo 4 Pro',
   'Morgan Press GT-100T','LMS PIM-MODEL-150A','eufyMake E1 UV Printer'];
 var BUILTIN = [
- {id:'fdm', g:'3D printing', n:'Generic FDM printer', u:['Bambu X1C','Bambu H2D','Bambu H2C','Prusa XL','Voron 2.4','OrangeStorm Giga'], k:[
-   T_('Clean build plates (IPA)','1w',3,5,{u:1}), T_('Wipe enclosures, empty purge bins','1w',3,15),
-   T_('Inspect nozzles, clear partial clogs','2w',3,10,{u:1}), T_('Check belt tension','1m',5,10,{u:1}),
-   T_('Clean and lubricate rods and lead screws','3m',5,30,{u:1, ow:'Technician'}), T_('Filament dry box humidity','1w',3,5,{rd:'% RH'})]},
- {id:'fdmi', g:'3D printing', n:'Industrial FDM (F-120, Mark II)', u:['Stratasys F-120','Markforged Mark II'], k:[
-   T_('Empty purge bin, clean tip wipe','1w',3,10,{u:1}), T_('Check model and support material levels','1w',3,5,{u:1}),
-   T_('Clean and level print bed','2w',3,15,{u:1}), T_('Inspect nozzles and drive gears','1m',5,30,{u:1, ow:'Technician'})]},
- {id:'sla', g:'3D printing', n:'Generic SLA printer', u:['Form 3B','Form 3BL','Form 4B','Form 4BL'], k:[
-   T_('Inspect resin tanks for cured film and damage','1w',2,10,{u:1}), T_('Wipe build platforms','1w',3,5,{u:1}),
-   T_('Form Wash IPA concentration','2w',3,10,{rd:'% IPA'}), T_('Clean optical window','1m',3,10,{u:1}),
-   T_('Clean Form Cure turntable and reflector','1m',3,15), T_('Resin and IPA waste to hazardous waste','1m',5,30,{ow:'Technician'})]},
- {id:'mjf', g:'3D printing', n:'HP Jet Fusion (MJF)', u:['HP Jet Fusion 5200','HP Jet Fusion 580 Color'], k:[
-   T_('Clean processing station and sieve','1w',2,45), T_('Printhead health check','1w',2,15,{u:1}),
-   T_('Powder stock and refresh ratio','1w',3,10,{rd:'kg fresh'}), T_('Inspect and clean fusing lamps','1m',3,30,{u:1, ow:'Technician'}),
-   T_('Clean build unit and vacuum filters','1m',5,60), T_('Empty the powder vacuum','1w',3,10), T_('Dry-mop the MJF area','1w',3,15)]},
+ {id:'fdm', g:'3D printing', n:'FDM 3D printer', u:[], k:[
+   T_('Clean build plates (wipe + IPA)','1w',3,5), T_('Wipe enclosures, empty purge bins','1w',3,15),
+   T_('Clean nozzle tip wipers','1w',3,5), T_('Vacuum build chamber debris','1w',3,10),
+   T_('Check filament and support material levels','1w',3,5), T_('Filament dry box humidity','1w',3,5,{rd:'% RH'}),
+   T_('Inspect nozzles and drive gears, clear partial clogs','2w',3,15), T_('Check machine for open maintenance routines','2w',3,5),
+   T_('TF Benchy test print','1m',5,15), T_('Check bed level','1m',5,10),
+   T_('Clean and lubricate rods and lead screws','3m',5,30,{ow:'Technician'})]},
+ {id:'sla', g:'3D printing', n:'SLA 3D printer', u:[], k:[
+   T_('Agitate resin in the resin tank','1w',2,5), T_('Shake resin bottles and cartridges','1w',2,5),
+   T_('Inspect for resin spills and drips','1w',2,5), T_('Inspect resin tanks for cured film and damage','1w',2,10),
+   T_('Wipe build platforms','1w',3,5), T_('Form Wash IPA concentration','2w',3,10,{rd:'% IPA'}),
+   T_('Clean optical window','1m',3,10), T_('Clean Form Cure turntable and reflector','1m',3,15),
+   T_('Check liquid hazardous waste volume','1w',3,5), T_('Check solid hazardous waste volume','1w',3,5)]},
+ {id:'mjf', g:'3D printing', n:'HP Jet Fusion (MJF)', u:[], k:[
+   T_('Check printer for open maintenance tasks','1w',2,10), T_('Empty the powder vacuum','1w',3,10),
+   T_('Dry-mop the MJF area','1w',3,15), T_('Wipe down outside of machines','2w',3,15)]},
  {id:'pj', g:'3D printing', n:'Stratasys J5 PolyJet', u:['Stratasys J5 MediJet','Stratasys J5 Digital Anatomy'], k:[
    T_('Clean printheads and roller wiper','1w',2,15,{u:1}), T_('Pattern test','1w',2,10,{u:1}),
    T_('Empty waste container','2w',3,10,{u:1}), T_('UV lamp hours','1m',3,5,{u:1, rd:'hrs'})]},

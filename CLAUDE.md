@@ -2,7 +2,7 @@
 
 Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie Square, Sacramento). Staff and student workers check off recurring maintenance on Trello cards: machine cards (HAAS UMC 500, Kern lasers…), fleet cards (FDM printers, Formlabs SLA), and facility chore cards (sweeping, dusting, stock checks). Sibling of TF-Recharge, TF-Message, TF-Manufacture; same chassis, same visual language.
 
-**Current version: 0.10** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
+**Current version: 0.11** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
 
 ## Owner shorthand
 
@@ -17,7 +17,7 @@ Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie S
 4. **Refuse, never truncate.** Card data cap `MAX_BYTES = 3900`; every change goes through `mutate()`, which rolls back and warns if over. History is trimmed only by archiving into a card comment.
 5. **Deterministic, signed face URL.** No cache-busters, nothing volatile in `?view=summary&d=…` (lesson from TF-Message v1.19). Data `{m, q, n}` = mnt, comment high-water mark, member tag. Always pass it through `t.signUrl` (v0.4 bug: unsigned faces could not `sizeTo` or read the theme). Every `TrelloPowerUp.iframe()` call passes `tpOpts()` ({appKey, appName}); without it `getRestApi()` throws and Authorize silently does nothing (v0.5 bug).
 6. **Simulation-first.** `node test/run.js` must pass before shipping (Playwright + mock Trello; see Verification).
-7. **Built-in templates are starting points**. Facility group (v0.10, from a staff-compiled list, de-duplicated and reworded): Shop cleaning, Organization, Supplies and restocking, Waste and recycling, Safety checks, SLA post-processing area, Dust collection and fume extraction. Keep task names verb-first, sentence case, and unique within a template, grounded in the TF fleet (machine names from TF-Manufacture's catalog). Intervals are sensible defaults, not manufacturer schedules; staff tune them per card.
+7. **Built-in templates are starting points**. Facility group (v0.10, from a staff-compiled list, de-duplicated and reworded): Shop cleaning, Organization, Supplies and restocking, Waste and recycling, Safety checks, SLA post-processing area, Dust collection and fume extraction. 3D printing (v0.11): **FDM 3D printer** (generic + industrial FDM merged; includes TF Benchy test print), **SLA 3D printer**, **HP Jet Fusion (MJF)** (only shop-side tasks; the printer's own software tracks its internal maintenance). Keep task names verb-first, sentence case, and unique within a template, grounded in the TF fleet (machine names from TF-Manufacture's catalog). Intervals are sensible defaults, not manufacturer schedules; staff tune them per card.
 
 ## Decisions from the brainstorm (Nov 2026)
 
