@@ -2,7 +2,7 @@
 
 Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie Square, Sacramento). Staff and student workers check off recurring maintenance on Trello cards: machine cards (HAAS UMC 500, Kern lasers…), fleet cards (FDM printers, Formlabs SLA), and facility chore cards (sweeping, dusting, stock checks). Sibling of TF-Recharge, TF-Message, TF-Manufacture; same chassis, same visual language.
 
-**Current version: 0.14** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
+**Current version: 0.15** — the whole Power-Up is the single file `tf-maintain.html`. There is no build step: edit the file, bump `VERSION`, test, push.
 
 ## Owner shorthand
 
@@ -36,7 +36,7 @@ Maintenance-routine Power-Up for the UC Davis Tech Foundry (Davis/GBSF + Aggie S
 - Issue flag: highlighted on card + dashboard **and posted as a Trello comment**.
 - Owners per task (optional, several allowed): anyone, specific people (incl. typed names), or a role (`CONFIG.ROLES`: Engineer, Technician). **Labels only, no enforcement**: anyone can complete any task.
 - Site is card-level (Davis / Aggie Square, or unset). No "Both" (owner decision, v0.5).
-- History: recent entries on the card; older ones **archived to a card comment**. v0.14: when history passes `H_KEEP`/`H_BYTES`, **all** of it (except the last 24 h, kept for undo) goes into one archive comment and is replaced by a marker line ("N earlier entries … archived to a card comment"); an older marker becomes a line in the next archive. Right after posting, the connector rewrites `mnt` without the posted `q` text (with `mntq`), so storage frees immediately instead of on the next edit.
+- History: recent entries on the card; older ones **archived to a card comment**. v0.14: when history passes `H_KEEP`/`H_BYTES`, **all** of it (except the last 24 h, kept for undo) goes into one archive comment and is replaced by a marker line ("N earlier entries … archived to a card comment"); an older marker becomes a line in the next archive. Right after posting, the connector rewrites `mnt` without the posted `q` text (with `mntq`), so storage frees immediately instead of on the next edit. v0.15: **Archive history** button beside the storage bar (`archiveNow()`) forces the same archive any time there are entries older than 24 h; refused with a pointer to Authorize when the member isn't authorized (an unposted archive would take more space, not less); resets the Cancel-changes baseline; polls `mntq` to show storage freed once the connector posts.
 - Templates: built-ins editable board-wide; any card's routine can be saved as a board template; "Copy from another card". Applying copies: **later template edits never change existing cards.**
 
 ## Architecture: five modes, one file

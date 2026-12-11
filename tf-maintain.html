@@ -1077,7 +1077,7 @@ function renderRoutine(){
   S.h.slice().reverse().slice(0, 25).forEach(function(e){
     if(e.ar){
       var posted = e.ar <= _qh && !S.q.some(function(x){ return x.i === e.ar; });
-      h += '<div class="hrow arow"><span class="hd">' + fmtS(dateOfEntry(e)) + '</span><span class="hx">' + IC.note + ' ' + (e.n||0) + ' earlier entr' + (e.n===1?'y':'ies') + (e.a ? ' (' + fmtS(dateOfEntry({d:e.a})) + ' to ' + fmtS(dateOfEntry({d:e.z})) + ')' : '') + (posted ? ' archived to a card comment' : ' will be archived to a card comment once a member who has authorized TF-Maintain views this card') + '</span><span class="hb"></span></div>';
+      h += '<div class="hrow arow"><span class="hd">' + fmtS(dateOfEntry(e)) + '</span><span class="hx">' + (e.n||0) + ' earlier entr' + (e.n===1?'y':'ies') + (e.a ? ' (' + fmtS(dateOfEntry({d:e.a})) + ' to ' + fmtS(dateOfEntry({d:e.z})) + ')' : '') + (posted ? ' archived to a card comment' : ' will be archived to a card comment once a member who has authorized TF-Maintain views this card') + '</span><span class="hb"></span></div>';
       return;
     }
     var k = taskById(e.k);
