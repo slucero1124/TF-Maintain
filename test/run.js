@@ -154,8 +154,15 @@ const server = http.createServer((req, res) => {
     out.undoLd = S.k[0].ld; out.undoH = S.h.length;
     for(var i=0;i<45;i++) S.h.push({k:'t1', d:1700000000+i*86400, by:'Valerie B.'});
     mutate(function(){});
-    out.hAfter = S.h.length; out.q = S.q.length; out.qText = S.q[0] && S.q[0].x.split('\n')[0];
+    out.hAfter = S.h.length; out.marker = S.h[0] && S.h[0].ar === (S.q[0] && S.q[0].i) && S.h[0].n; out.q = S.q.length; out.qText = S.q[0] && S.q[0].x.split('\n')[0];
     out.qLines = S.q[0] && S.q[0].x.split('\n').length;
+    // second archive: recent (24 h) entries stay, old marker becomes a line in the new comment
+    _qh = S.q[S.q.length-1].i; // first archive posted
+    for(var i2=0;i2<45;i2++) S.h.push({k:'t1', d:1700000000+i2*86400, by:'Tristan A.'});
+    S.h.push({k:'t1', d:nowSec() - 3600, by:'Olivia'});
+    mutate(function(){});
+    out.arch2 = {h:S.h.length, recentKept: S.h[1] && S.h[1].by === 'Olivia', mentionsPrev: /earlier history \(45 entries\) archived in a previous comment/.test(S.q[S.q.length-1].x)};
+    S.q = []; S.h = [];
     var snap = JSON.stringify(S);
     out.refused = mutate(function(){ for(var j=0;j<200;j++) S.k.push({i:'z'+j, n:'Task number ' + j, ev:'1w', w:3}); });
     out.unchanged = JSON.stringify(S) === snap;
@@ -171,7 +178,9 @@ const server = http.createServer((req, res) => {
   });
   ok(St.ld === '2026-11-20' && St.h === 1 && St.by === 'Steven L.', 'logging sets last done and records who', St);
   ok(St.undoLd === '2026-11-02' && St.undoH === 0, 'tap again undoes and restores the previous date', St);
-  ok(St.hAfter <= 40 && St.q === 1 && /history archive/.test(St.qText), 'history over the limit is archived into a queued comment', St);
+  ok(St.hAfter === 1 && St.q === 1 && /history archive/.test(St.qText), 'history over the limit: all of it goes into one archive comment', St);
+  ok(St.arch2.h === 2 && St.arch2.recentKept && St.arch2.mentionsPrev, 'later archive keeps the last 24 h for undo and references the earlier archive', St.arch2);
+  ok(St.marker === 45, 'a marker line in the history points to the archive comment', St.marker);
   ok(St.qLines >= 16, 'archive comment lists the moved entries', St.qLines);
   ok(St.refused === false && St.unchanged, 'over the 4 KB cap: change refused and rolled back');
   ok(St.fl === 1 && /issue flagged/.test(St.flagComment) && /X1C/.test(St.flagComment) && /nozzle clog/.test(St.flagComment), 'flag creates an open issue and queues a comment', St.flagComment);
@@ -375,11 +384,12 @@ const server = http.createServer((req, res) => {
   // comment queue flush
   const fl = await fr.evaluate(async () => {
     CONFIG.APP_KEY = 'testkey'; window.top.__secrets = {tfm_token: 'b'.repeat(64)};
-    var m = {v:1, k:[], h:[], fl:[], q:[{i:100, x:'first'}, {i:200, x:'second'}]};
+    var m = {v:1, k:[], h:[{ar:200, d:1, n:30}], fl:[], q:[{i:100, x:'first'}, {i:200, x:'second'}]}; window.top.__store.card.mnt = JSON.parse(JSON.stringify(m));
     var h = await flushQueue(window.top.__capT, m, 100);
-    return {h:h, mntq: window.top.__store.card.mntq};
+    return {h:h, mntq: window.top.__store.card.mntq, q: window.top.__store.card.mnt.q.length, mk: window.top.__store.card.mnt.h.length};
   });
   ok(fl.h === 200 && fl.mntq && fl.mntq.h === 200, 'flush posts only unposted comments and records the high-water mark', fl);
+  ok(fl.q === 0 && fl.mk === 1, 'once posted, the archive text is purged from the card right away (marker stays)', fl);
   ok(posted.length === 1 && posted[0].method === 'POST' && /cards\/card1\/actions\/comments/.test(posted[0].url) && /text=second/.test(posted[0].url) && /token=b{64}/.test(posted[0].url), 'comment POSTed to the card', posted);
 
   // expanded view inside Trello: Authorize works

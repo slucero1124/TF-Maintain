@@ -164,6 +164,7 @@
   .hrow .hd{flex:0 0 92px; color:var(--dimmer); font-variant-numeric:tabular-nums}
   .hrow .hx{flex:1 1 auto; min-width:0; overflow-wrap:anywhere}
   .hrow .hb{flex:0 0 auto; color:var(--dimmer)}
+  .hrow.arow .hx{color:var(--dim); font-style:italic} .hrow.arow svg{vertical-align:-2px}
   .flagrow{display:flex; gap:10px; align-items:center; padding:6px 2px; border-bottom:1px solid var(--line); font-size:12.5px}
   .flagrow .fx{flex:1 1 auto; min-width:0}
   .flagrow svg{color:var(--amber); flex:0 0 auto}
@@ -258,7 +259,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.13';
+var VERSION = '0.14';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -450,7 +451,9 @@ function flagComment(k, units, note){
 }
 function archiveText(entries){
   var lines = entries.map(function(e){
-    var k = taskById(e.k), d = dateOfEntry(e);
+    var d0 = dateOfEntry(e);
+    if(e.ar) return '- ' + MO[d0.getMonth()] + ' ' + d0.getDate() + ', ' + d0.getFullYear() + ': earlier history (' + (e.n||0) + ' entries) archived in a previous comment';
+    var k = taskById(e.k), d = d0;
     var s = '- ' + MO[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + ': ' + taskLabel(k, e.u);
     if(e.by) s += ', ' + e.by;
     if(e.r) s += ', reading ' + e.r + (k && k.rd ? ' ' + k.rd : '');
@@ -458,15 +461,22 @@ function archiveText(entries){
     if(e.nt) s += '. Note: ' + e.nt;
     return s;
   });
-  return 'TF-Maintain: completion history archive (' + entries.length + ' entr' + (entries.length===1?'y':'ies') + ')\n' + lines.join('\n');
+  var n = entries.filter(function(e){ return !e.ar; }).length;
+  return 'TF-Maintain: completion history archive (' + n + ' entr' + (n===1?'y':'ies') + ')\n' + lines.join('\n');
 }
-function archiveIfNeeded(){
+/* Over the limit: move ALL history into one archive comment (except the last 24 h,
+   kept so Recently completed / undo still work) and leave a marker line in the history.
+   The connector deletes the archive text from the card as soon as the comment posts. */
+function archiveIfNeeded(force){
   var over = function(){ return S.h.length > CONFIG.H_KEEP || JSON.stringify(S.h).length > CONFIG.H_BYTES; };
-  if(!over()) return;
-  var n = Math.min(S.h.length, Math.max(CONFIG.ARCH_CHUNK, S.h.length - CONFIG.H_KEEP));
-  var moved = S.h.splice(0, n);
-  while(over() && S.h.length){ moved.push(S.h.shift()); }
+  if(!force && !over()) return false;
+  var keep = S.h.filter(function(e){ return !e.ar && isRecent(e); });
+  var moved = S.h.filter(function(e){ return keep.indexOf(e) < 0; });
+  if(!moved.filter(function(e){ return !e.ar; }).length) return false;
   queueComment(archiveText(moved));
+  var real = moved.filter(function(e){ return !e.ar; });
+  S.h = [{ar:S.q[S.q.length-1].i, d:nowSec(), n:real.length, a:real[0].d, z:real[real.length-1].d}].concat(keep);
+  return true;
 }
 /* all state changes go through here: snapshot, mutate, archive, size-check.
    Over the cap -> roll back and warn (refuse, never truncate). */
@@ -1059,9 +1069,14 @@ function renderRoutine(){
     });
     h += '</div>';
   }
-  h += '<div class="sec"><div class="sec-h"><span class="sec-t">History</span><span class="aside">Last ' + S.h.length + ' on the card; older entries are archived to card comments</span></div><div class="hist">';
+  h += '<div class="sec"><div class="sec-h"><span class="sec-t">History</span><span class="aside">Older entries are archived to card comments</span></div><div class="hist">';
   if(!S.h.length) h += '<div class="hint">Nothing logged yet.</div>';
   S.h.slice().reverse().slice(0, 25).forEach(function(e){
+    if(e.ar){
+      var posted = e.ar <= _qh && !S.q.some(function(x){ return x.i === e.ar; });
+      h += '<div class="hrow arow"><span class="hd">' + fmtS(dateOfEntry(e)) + '</span><span class="hx">' + IC.note + ' ' + (e.n||0) + ' earlier entr' + (e.n===1?'y':'ies') + (e.a ? ' (' + fmtS(dateOfEntry({d:e.a})) + ' to ' + fmtS(dateOfEntry({d:e.z})) + ')' : '') + (posted ? ' archived to a card comment' : ' will be archived to a card comment once a member who has authorized TF-Maintain views this card') + '</span><span class="hb"></span></div>';
+      return;
+    }
     var k = taskById(e.k);
     h += '<div class="hrow"><span class="hd">' + fmtS(dateOfEntry(e)) + '</span><span class="hx">' + esc(taskLabel(k, e.u)) + (e.r ? ' · ' + esc(e.r) + (k && k.rd ? ' ' + esc(k.rd) : '') : '') + (e.nt ? ' · <i>' + esc(e.nt) + '</i>' : '') + (e.f ? ' · <b style="color:var(--amber)">issue</b>' : '') + '</span><span class="hb">' + esc(e.by||'') + '</span></div>';
   });
@@ -1405,7 +1420,13 @@ function flushQueue(t, m, qh){
     return chain.then(function(){ return h; }, function(){ return h; });
   }).then(function(newH){
     _flushing = false;
-    if(newH > qh) return t.set('card','shared','mntq', {h:newH}).then(function(){ return newH; }, function(){ return newH; });
+    if(newH > qh){
+      return t.get('card','shared','mnt').catch(function(){ return null; }).then(function(cur){
+        var w = {mntq:{h:newH}};
+        if(cur && Array.isArray(cur.q) && cur.q.some(function(x){ return x.i <= newH; })){ cur.q = cur.q.filter(function(x){ return x.i > newH; }); w.mnt = cur; }
+        return t.set('card','shared', w);
+      }).then(function(){ return newH; }, function(){ return newH; });
+    }
     return newH;
   }, function(){ _flushing = false; return qh; });
 }
