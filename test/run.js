@@ -190,7 +190,7 @@ const server = http.createServer((req, res) => {
   await page.click('.tpl[data-t="sla"]');
   ok(await page.isVisible('text=Check Form Wash IPA concentration'), 'template preview shows its tasks');
   const heads = await page.$$eval('.prev th', x => x.map(e => e.textContent));
-  ok(heads.indexOf('Time needed') >= 0 && heads.indexOf('Reading') < 0 && heads.indexOf('Applies to') >= 0, 'template table: Time needed column, no Reading column', heads);
+  ok(heads.indexOf('Time') >= 0 && heads.indexOf('Schedule') >= 0 && heads.indexOf('Reading') < 0 && heads.indexOf('Applies to') >= 0, 'template table: Schedule + Time columns, no Reading column', heads);
   ok((await page.$$eval('.selRow', x => x.length)) === 10 && (await page.$$eval('.selRow:checked', x => x.length)) === 10, 'every template task has a check-box, all checked');
   await page.uncheck('#selAll');
   await page.click('[data-a="apply"]');

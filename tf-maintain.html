@@ -139,10 +139,10 @@
   td input[type=checkbox], th input[type=checkbox]{accent-color:var(--blue); width:14px; height:14px; margin:0}
 
   /* ===== editor: picker ===== */
-  .picker{display:grid; grid-template-columns:minmax(0,210px) minmax(0,1fr); gap:16px}
-  .prev th{white-space:normal; vertical-align:bottom} .prev td:nth-child(2){min-width:140px}
+  .picker{display:grid; grid-template-columns:minmax(0,195px) minmax(0,1fr); gap:14px}
+  .prev th{white-space:normal; vertical-align:bottom} .prev td:nth-child(2){min-width:120px} .nw{white-space:nowrap}
   @media (max-width:640px){ .picker{grid-template-columns:1fr} }
-  .tpls{display:flex; flex-direction:column; gap:1px; max-height:520px; overflow:auto}
+  .tpls{display:flex; flex-direction:column; gap:1px}
   .tpls .g{font-size:10.5px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--dimmer); padding:10px 8px 3px}
   .tpls .g:first-child{padding-top:0}
   .tpl{border:0; background:transparent; text-align:left; padding:5px 8px; border-radius:5px; color:var(--text); display:flex; justify-content:space-between; gap:8px; font-size:12.5px}
@@ -150,7 +150,9 @@
   .tpl:hover{background:var(--subtle)}
   .tpl[aria-pressed="true"]{background:var(--blue-bg); color:var(--blue)}
   .tpl[aria-pressed="true"] small{color:var(--blue)}
-  .prev{min-width:0; display:flex; flex-direction:column; gap:10px}
+  .prev{min-width:0; display:flex; flex-direction:column; gap:10px; position:sticky; top:12px; align-self:start}
+  @media (max-width:640px){ .prev{position:static} }
+  .prev th,.prev td{padding-left:6px; padding-right:6px}
   .prev h3{margin:0; font-size:14px; color:var(--head)}
   .tblw{overflow-x:auto}
   table{border-collapse:collapse; width:100%; font-size:12.5px}
@@ -256,7 +258,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.12';
+var VERSION = '0.13';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -1101,11 +1103,11 @@ function tplTable(tp){
   var onCard = {}; S.k.forEach(function(k){ onCard[k.n.toLowerCase()] = 1; });
   if(!E.sel){ E.sel = {}; (tp.k||[]).forEach(function(r, i){ var n = Array.isArray(r) ? r[0] : r.n; E.sel[i] = !onCard[String(n).toLowerCase()]; }); }
   var all = (tp.k||[]).length && (tp.k||[]).every(function(r, i){ return E.sel[i]; });
-  var h = '<div class="tblw"><table><thead><tr><th style="width:28px"><input type="checkbox" id="selAll" aria-label="Select all"' + (all ? ' checked' : '') + '></th><th>Task</th><th>Repeats</th><th>Window (workdays)</th><th>Time needed</th><th>Applies to</th><th>Owner</th></tr></thead><tbody>';
+  var h = '<div class="tblw"><table><thead><tr><th style="width:28px"><input type="checkbox" id="selAll" aria-label="Select all"' + (all ? ' checked' : '') + '></th><th>Task</th><th>Schedule</th><th>Time</th><th>Applies to</th><th>Owner</th></tr></thead><tbody>';
   (tp.k||[]).forEach(function(r, i){
     var k = Array.isArray(r) ? r : tupleFromTask(r), ms = tupleMachines(k, tp.u), ow = Array.isArray(k[5]) ? k[5] : (k[5] ? [k[5]] : []);
     var n = String(k[0]);
-    h += '<tr><td><input type="checkbox" class="selRow" data-i="' + i + '" aria-label="Include ' + esc(n) + '"' + (E.sel[i] ? ' checked' : '') + '></td><td>' + esc(n) + (onCard[n.toLowerCase()] ? ' <span class="hint">(already on card)</span>' : '') + '</td><td>' + evText(k[1]) + (k[6] ? ' (fixed)' : '') + '</td><td>' + k[2] + '</td><td class="nw">' + (fmtMin(k[7]) || '—') + '</td><td>' + (ms.length ? '<span title="' + esc(ms.map(mFull).join(', ')) + '">Specific (' + ms.length + ')</span>' : 'Not specified') + '</td><td>' + esc(ow.join(', ') || 'Anyone') + '</td></tr>';
+    h += '<tr><td><input type="checkbox" class="selRow" data-i="' + i + '" aria-label="Include ' + esc(n) + '"' + (E.sel[i] ? ' checked' : '') + '></td><td>' + esc(n) + (onCard[n.toLowerCase()] ? ' <span class="hint">(already on card)</span>' : '') + '</td><td>' + evText(k[1]) + (k[6] ? ' (fixed)' : '') + '<div class="hint nw">' + k[2] + ' workdays</div></td><td class="nw">' + (fmtMin(k[7]) || '—') + '</td><td>' + (ms.length ? '<span title="' + esc(ms.map(mFull).join(', ')) + '">Specific (' + ms.length + ')</span>' : 'Not specified') + '</td><td>' + esc(ow.join(', ') || 'Anyone').replace(/Technician/g,'Tech&shy;nician').replace(/Engineer/g,'Engi&shy;neer') + '</td></tr>';
   });
   return h + '</tbody></table></div>';
 }
