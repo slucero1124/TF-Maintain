@@ -226,6 +226,7 @@
       <div class="head-right">
         <span id="saveChip" class="savechip" hidden></span>
         <button type="button" class="btn ghost" id="cancelAll" disabled title="Undo everything changed since this view was opened">Cancel changes</button>
+        <button type="button" class="btn ghost" id="archNow" disabled title="Move the completion history into a card comment to free storage">Archive history</button>
         <div class="capwrap" title="Trello allows about 4 KB of Power-Up data per card"><div class="cl"><span>Card storage</span><span id="capTxt" class="num"></span></div><div class="capbar"><div class="capfill" id="capFill"></div></div></div>
       </div>
     </div>
@@ -259,7 +260,7 @@
    - standalone : file opened directly -> editor with browser-local storage.
 ============================================================================ */
 var SELF = location.origin + location.pathname;
-var VERSION = '0.14';
+var VERSION = '0.15';
 var CONFIG = {
   /* Trello API key from trello.com/power-ups/admin -> TF-Maintain -> API key.
      Empty = no REST: issue comments and history archives stay queued on the
@@ -467,6 +468,7 @@ function archiveText(entries){
 /* Over the limit: move ALL history into one archive comment (except the last 24 h,
    kept so Recently completed / undo still work) and leave a marker line in the history.
    The connector deletes the archive text from the card as soon as the comment posts. */
+function archivable(){ return S.h.some(function(e){ return !e.ar && !isRecent(e); }); }
 function archiveIfNeeded(force){
   var over = function(){ return S.h.length > CONFIG.H_KEEP || JSON.stringify(S.h).length > CONFIG.H_BYTES; };
   if(!force && !over()) return false;
@@ -959,6 +961,7 @@ function updateCap(){
   var f = $('capFill'); if(f){ f.style.width = pct + '%'; f.className = 'capfill' + (pct >= 85 ? ' warn' : ''); }
   var tx = $('capTxt'); if(tx) tx.textContent = pct + '%';
   var ca = $('cancelAll'); if(ca) ca.disabled = _openSnap === null || JSON.stringify(S) === _openSnap;
+  var an = $('archNow'); if(an) an.disabled = !archivable();
 }
 function segHtml(id, opts, val, attrs){
   return '<div class="seg" id="' + id + '">' + opts.map(function(o){ return '<button type="button" data-v="' + esc(o[0]) + '" aria-pressed="' + (o[0]===val) + '"' + (o[2] ? ' disabled' : '') + ' ' + (attrs||'') + '>' + esc(o[1]) + '</button>'; }).join('') + '</div>';
@@ -1213,8 +1216,29 @@ function cancelAll(){
   if(_sim){ renderEditor(); warn('Changes made since this view was opened were undone.'); return; }
   if(p && p.then) p.then(close, close); else setTimeout(close, 300);
 }
+function archiveNow(){
+  if(!archivable()){ warn('Nothing to archive yet (the last 24 hours stay on the card so they can be undone).'); return; }
+  if(!_sim && E.auth === false){ warn('Authorize TF-Maintain first (link under History): the archive is posted as a card comment, and storage frees once it posts.'); return; }
+  if(E.mode === 'edit'){ warn('Save or cancel the task you are editing first.'); return; }
+  if(!mutate(function(){ archiveIfNeeded(true); })) return;
+  _openSnap = JSON.stringify(S);   // archiving is committed: Cancel changes won't bring the history back
+  saveNow(); renderEditor();
+  if(_sim){ saveChip('History archived'); setTimeout(function(){ saveChip(''); }, 1800); return; }
+  saveChip('Posting archive…');
+  // the card-back connector posts the comment and clears it from storage; watch for that
+  var tries = 0, poll = function(){
+    tries++;
+    Promise.resolve(_t.get('card','shared','mntq')).then(function(mq){
+      var h = (mq && mq.h) || 0;
+      if(h > _qh){ _qh = h; S.q = S.q.filter(function(x){ return x.i > _qh; }); _openSnap = _openSnap && JSON.stringify(S); renderEditor(); saveChip('History archived'); setTimeout(function(){ saveChip(''); }, 1800); return; }
+      if(tries < 10) setTimeout(poll, 1500); else { saveChip(''); renderEditor(); }
+    }, function(){ if(tries < 10) setTimeout(poll, 1500); });
+  };
+  setTimeout(poll, 1200);
+}
 function onEditorClick(e){
   if(e.target.closest('#cancelAll')){ cancelAll(); return; }
+  if(e.target.closest('#archNow')){ archiveNow(); return; }
   var site = e.target.closest('#siteSeg button');
   if(site){ var sv = site.getAttribute('data-v'); if(mutate(function(){ S.s = S.s === sv ? '' : sv; })){ saveSoon(); renderEditor(); } return; }
   var segb = e.target.closest('.tform[data-draft] .seg button');

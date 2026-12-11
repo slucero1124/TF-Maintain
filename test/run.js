@@ -392,6 +392,21 @@ const server = http.createServer((req, res) => {
   ok(fl.q === 0 && fl.mk === 1, 'once posted, the archive text is purged from the card right away (marker stays)', fl);
   ok(posted.length === 1 && posted[0].method === 'POST' && /cards\/card1\/actions\/comments/.test(posted[0].url) && /text=second/.test(posted[0].url) && /token=b{64}/.test(posted[0].url), 'comment POSTed to the card', posted);
 
+  // manual archive button: needs authorization inside Trello
+  await hp.evaluate(() => { window.__secrets = {}; window.__store.card = {mnt:{v:1, s:'davis', k:[{i:'a', n:'Sweep', ev:'1w', w:3}], h:[{k:'a', d:1700000000, by:'A'}, {k:'a', d:1700100000, by:'B'}], fl:[], q:[]}}; });
+  fr = await mount(BASE + '/' + FILE + '?view=editor'); await hp.waitForTimeout(400);
+  ok(!(await fr.isDisabled('#archNow')), 'Archive history button enabled when there is history to archive');
+  await fr.click('#archNow'); await hp.waitForTimeout(200);
+  ok(/Authorize TF-Maintain first/.test(await fr.textContent('#warn')) && (await hp.evaluate(() => window.__store.card.mnt.h.length)) === 2, 'not authorized: archive refused with a pointer to Authorize');
+  await hp.evaluate(() => { window.__secrets = {tfm_token: 'c'.repeat(64)}; });
+  fr = await mount(BASE + '/' + FILE + '?view=editor'); await hp.waitForTimeout(400);
+  await fr.click('#archNow'); await hp.waitForTimeout(600);
+  const arc = await hp.evaluate(() => window.__store.card.mnt);
+  ok(arc.h.length === 1 && arc.h[0].ar && arc.h[0].n === 2 && arc.q.length === 1 && /history archive \(2 entries\)/.test(arc.q[0].x), 'Archive history: history saved as one queued comment + marker', arc);
+  ok(await fr.isDisabled('#archNow'), 'nothing left to archive: button disabled');
+  await hp.evaluate(q => { window.__store.card.mntq = {h:q}; window.__store.card.mnt.q = []; }, arc.q[0].i); await hp.waitForTimeout(1800);
+  ok((await fr.evaluate(() => S.q.length)) === 0 && /archived to a card comment/.test(await fr.textContent('.arow')), 'once the connector posts it, the editor shows storage freed and the marker line', await fr.textContent('.arow'));
+
   // expanded view inside Trello: Authorize works
   await hp.evaluate(() => { window.__authorized = false; window.__secrets = {}; window.__store.card = {mnt:{v:1, s:'davis', k:[{i:'a', n:'Sweep', ev:'1w', w:3}], h:[], fl:[], q:[{i:1, x:'waiting'}]}}; });
   fr = await mount(BASE + '/' + FILE + '?view=editor');
